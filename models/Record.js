@@ -96,7 +96,9 @@ const surveyFinalAnswerSchema = new mongoose.Schema({
     questionTitle: String,
     questionType: String,
     required: Boolean,
-    answer: mongoose.Schema.Types.Mixed
+    answer: mongoose.Schema.Types.Mixed,
+    // 矩陣題可讀版本：[{ row: 列文字, answer: 欄文字 }]
+    answerText: mongoose.Schema.Types.Mixed
   }],
   answerCount: Number,
   extra: mongoose.Schema.Types.Mixed

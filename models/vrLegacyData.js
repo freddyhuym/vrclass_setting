@@ -38,6 +38,15 @@ const EventData = mongoose.model('EventData', eventDataSchema, 'eventdatas');
 const AnimeData = mongoose.model('AnimeData', makeLegacySchema(), 'animedatas');
 const LookingRangeData = mongoose.model('LookingRangeData', makeLegacySchema(), 'lookingrangedatas');
 
+// 高頻眼動資料（Unity EyeSampleRecorder 每個畫面一筆，每秒打包上傳一次；2026-12-04 新增）
+// 筆數很大（10 分鐘約 5 萬筆），所以「不」放進下面的 COLLECTIONS：
+// COLLECTIONS 會被分析頁、GPT 摘要整包撈出來，放進去會拖慢那些頁面。要用時走 vrClassroom.js 的 EyeSamples_Export / EyeSamples_Stats。
+const eyeSampleSchema = new Schema({}, { strict: false, timestamps: true });
+// 同一場(session_id)的同一筆(seq)只存一次：Unity 端上傳逾時重送時不會重複寫入
+eyeSampleSchema.index({ session_id: 1, seq: 1 }, { unique: true });
+eyeSampleSchema.index({ uid: 1, mission_id: 1 });
+const EyeSampleData = mongoose.model('EyeSampleData', eyeSampleSchema, 'eyesampledatas');
+
 const COLLECTIONS = [
   { key: 'event_lookingdatas', Model: EventLookingData },
   { key: 'lookingdatas', Model: LookingData },
@@ -52,5 +61,6 @@ module.exports = {
   EventData,
   AnimeData,
   LookingRangeData,
+  EyeSampleData,
   COLLECTIONS
 };

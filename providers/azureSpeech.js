@@ -53,6 +53,62 @@ function recognizeFile(wavPath) {
 }
 
 /**
+ * 整段檔案逐句辨識（連續辨識，讀到檔尾自動結束）：wavPath（16k mono wav）->
+ * { segments: [{ text, start, end }] }，start/end 為秒數。
+ * recognizeFile 只辨識第一句，長音檔要用這個。
+ */
+function recognizeFileSegments(wavPath) {
+  return new Promise((resolve, reject) => {
+    let recognizer;
+    try {
+      const speechConfig = getSpeechConfig();
+      const audioConfig = sdk.AudioConfig.fromWavFileInput(fs.readFileSync(wavPath));
+      recognizer = new sdk.SpeechRecognizer(speechConfig, audioConfig);
+    } catch (e) {
+      reject(e);
+      return;
+    }
+
+    const segments = [];
+    let failed = null;
+    let finished = false;
+    const TICKS_PER_SEC = 10000000; // Azure offset/duration 單位是 100 奈秒
+
+    function finish() {
+      if (finished) return;
+      finished = true;
+      recognizer.stopContinuousRecognitionAsync(
+        () => { recognizer.close(); failed ? reject(failed) : resolve({ segments }); },
+        () => { recognizer.close(); failed ? reject(failed) : resolve({ segments }); }
+      );
+    }
+
+    recognizer.recognized = (_, e) => {
+      if (e.result.reason === sdk.ResultReason.RecognizedSpeech && e.result.text.trim()) {
+        const start = Number(e.result.offset) / TICKS_PER_SEC;
+        segments.push({ text: e.result.text.trim(), start, end: start + Number(e.result.duration) / TICKS_PER_SEC });
+      }
+    };
+    recognizer.canceled = (_, e) => {
+      // 讀到檔尾也會觸發 canceled（reason=EndOfStream），只有 Error 才算失敗
+      if (e.reason === sdk.CancellationReason.Error) {
+        failed = new Error('Azure 辨識失敗: ' + (e.errorDetails || e.reason));
+      }
+      finish();
+    };
+    recognizer.sessionStopped = () => finish();
+
+    recognizer.startContinuousRecognitionAsync(
+      () => {},
+      (err) => {
+        failed = new Error(err || 'Azure 無法啟動連續辨識');
+        finish();
+      }
+    );
+  });
+}
+
+/**
  * 即時串流辨識：持續推送 16kHz mono 16-bit PCM，取得 partial/final 文字。
  * @param {{ onPartial?: (d: {text:string}) => void, onFinal?: (d: {text:string}) => void, onError?: (e: Error) => void }} handlers
  */
@@ -147,4 +203,4 @@ function createStreamingSession({ onPartial, onFinal, onError } = {}) {
   };
 }
 
-module.exports = { isConfigured, recognizeFile, createStreamingSession };
+module.exports = { isConfigured, recognizeFile, recognizeFileSegments, createStreamingSession, locale };

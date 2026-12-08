@@ -47,6 +47,11 @@ app.use('/api/experiments', require('./routes/experiments'));
 app.use('/auth/api/vr_classsroom', require('./routes/vrClassroom'));
 // VR 上傳紀錄筆數（本機除錯用）
 app.use('/api/vr-classroom', require('./routes/vrClassroomSummary'));
+// 資料瀏覽頁「完整匯出」：單表 CSV / 全部表 ZIP，可依受試者編號篩選，串流輸出不受 1000 筆限制
+app.use('/api/data-export', require('./routes/dataExport'));
+// 分析流程：依受試者編號抓各 collection 資料
+app.use('/api/analysis', require('./routes/analysis'));
+app.use('/api/analysis-prompts', require('./routes/analysisPrompts'));
 // uid 彙整 VR 五表後送 OpenAI 分析
 app.use('/api/gpt-vr', require('./routes/gptVr'));
 // VR 音檔情緒辨識：Azure 語音辨識、openSMILE 聲音情緒、Azure 文字情緒
@@ -99,6 +104,11 @@ app.get('/setting/experiment-id', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'experiment-id.html'));
 });
 
+// 分析 prompt 設定頁
+app.get('/setting/analysis-prompt', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'analysis-prompt-setting.html'));
+});
+
 // 資料瀏覽頁
 app.get('/data', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'data-browser.html'));
@@ -112,6 +122,36 @@ app.get('/experiment', (req, res) => {
 // 實驗執行頁（依步驟 key 顯示內容）
 app.get('/experiment/:key', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'experiment.html'));
+});
+
+// 分析流程入口（輸入受試者編號）
+app.get('/analysis', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'analysis-entry.html'));
+});
+
+// 分析流程第 2 頁：抓取並顯示受試者資料
+app.get('/analysis/data', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'analysis-data.html'));
+});
+
+// 分析流程第 3 頁：受試者麥克風音檔語音辨識
+app.get('/analysis/microphone', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'analysis-microphone.html'));
+});
+
+// 分析流程第 4 頁：AI 學生回覆（video/failed_uploads → ai_response）
+app.get('/analysis/ai-response', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'analysis-ai-response.html'));
+});
+
+// 分析流程第 5 頁：整合完整對話（microphone_voice + ai_response → full_conversation）
+app.get('/analysis/conversation', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'analysis-conversation.html'));
+});
+
+// 分析流程第 6 頁：選擇分析 prompt（內容在 /setting/analysis-prompt 設定）
+app.get('/analysis/prompt', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'analysis-prompt.html'));
 });
 
 // 實驗結束頁

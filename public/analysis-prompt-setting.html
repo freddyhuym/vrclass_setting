@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>設定分析prompt - 師資生情緒管理訓練系統</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .editor-layout {
+      display: grid;
+      grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+      gap: 1.5rem;
+      align-items: flex-start;
+    }
+    @media (max-width: 900px) {
+      .editor-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+    #prompt-content {
+      width: 100%;
+      min-height: 420px;
+      resize: vertical;
+      font-family: inherit;
+      font-size: 0.95rem;
+      line-height: 1.6;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      box-sizing: border-box;
+    }
+    .char-count { text-align: right; color: var(--muted); font-size: 0.85rem; }
+    .hint ul { margin: 0.3rem 0 0; padding-left: 1.3rem; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <h1>設定分析prompt</h1>
+    <p class="subtitle">建立、修改給 AI 分析受試者資料用的 prompt，分析流程中再挑選要用哪一個</p>
+  </header>
+  <nav class="nav">
+    <a href="/setting">首頁</a>
+    <a href="/setting/editing">編輯功能</a>
+    <a href="/setting/recording">紀錄功能</a>
+    <a href="/setting/feedback">操作與反饋</a>
+    <a href="/setting/survey-editor">量表編輯（Survey.js）</a>
+    <a href="/setting/instruction">指導語設定</a>
+    <a href="/setting/experiment-flow">實驗流程編輯</a>
+    <a href="/setting/experiment-id">實驗編號設定</a>
+    <a href="/setting/analysis-prompt" class="nav-link active">設定分析prompt</a>
+  </nav>
+
+  <main class="main main-wide">
+    <section>
+      <h2>分析 prompt 管理</h2>
+      <div class="editor-layout">
+        <div>
+          <div class="form-group">
+            <label>已建立的分析 prompt（最近修改的在前）</label>
+            <select id="prompt-select" size="10" style="width:100%; max-height:320px;"></select>
+          </div>
+          <div class="form-group">
+            <label>搜尋（依名稱或說明）</label>
+            <input type="text" id="prompt-search" placeholder="輸入關鍵字..." autocomplete="off">
+          </div>
+          <button type="button" id="btn-new">新增 prompt</button>
+          <button type="button" id="btn-copy" style="margin-left:0.5rem;">複製成新的</button>
+          <button type="button" id="btn-delete" class="danger" style="margin-left:0.5rem;">刪除</button>
+          <div id="list-msg"></div>
+        </div>
+
+        <div>
+          <div class="form-group">
+            <label>名稱（必填，分析流程中顯示用）</label>
+            <input type="text" id="prompt-name" placeholder="例如：情緒覺察歷程分析 v1" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label>說明（選填）</label>
+            <input type="text" id="prompt-desc" placeholder="這個 prompt 的用途、適用情境備註" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label>Prompt 內容</label>
+            <textarea id="prompt-content" placeholder="例如：請根據受試者的歷程資料與完整對話，分析受試者（老師）面對不同情緒學生時的回應方式..."></textarea>
+            <div class="char-count" id="char-count">0 字</div>
+          </div>
+
+          <button type="button" id="btn-save">儲存</button>
+          <span class="muted" id="edit-state" style="margin-left:0.75rem;"></span>
+          <div id="save-msg"></div>
+
+          <div class="form-group hint" style="margin-top:1rem;">
+            <label>撰寫提示：分析時 AI 會拿到的資料</label>
+            <div class="pre" style="white-space:normal;">
+              <ul>
+                <li><b>受試者歷程資料</b>
+                  <ul>
+                    <li>VRCLASS（Unity 上傳）：event_lookingdatas、lookingdatas、eventdatas、animedatas、lookingrangedatas</li>
+                    <li>網頁：問卷最終答案（survey_final_answer）、網頁操作紀錄（web_event）、影片複盤操作紀錄（process）、影片複盤訪談（video_review_interview）</li>
+                  </ul>
+                </li>
+                <li><b>完整對話</b>（full_conversation）：依時間排列，每句含時間、發話人（受試者 / AI 學生名字 / 系統）、內容、AI 學生情緒標籤</li>
+              </ul>
+              prompt 只需寫「要分析什麼、輸出成什麼格式」，資料會在分析時自動附上。修改已儲存的 prompt 不會影響過去已完成的分析結果。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const apiBase = '/api/analysis-prompts';
+    let currentId = null;
+    let allPrompts = [];
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function showMsg(el, text, isErr) {
+      el.innerHTML = text ? '<span class="msg ' + (isErr ? 'error' : 'success') + '">' + esc(text) + '</span>' : '';
+    }
+
+    function fmtDate(d) {
+      return d ? new Date(d).toLocaleString('zh-TW', { hour12: false }) : '';
+    }
+
+    function updateCount() {
+      document.getElementById('char-count').textContent = document.getElementById('prompt-content').value.length + ' 字';
+    }
+
+    function setEditState() {
+      const p = allPrompts.find(x => x._id === currentId);
+      document.getElementById('edit-state').textContent = p
+        ? '正在編輯：' + p.name + '（最後修改 ' + fmtDate(p.updatedAt) + '）'
+        : '新的 prompt（尚未儲存）';
+    }
+
+    async function loadPrompts(q) {
+      const r = await fetch(apiBase + (q ? ('?q=' + encodeURIComponent(q)) : ''));
+      const d = await r.json();
+      if (!d.success) throw new Error(d.message || '載入失敗');
+      allPrompts = d.data || [];
+      document.getElementById('prompt-select').innerHTML = allPrompts.map(p =>
+        '<option value="' + p._id + '">' + esc(p.name || '(未命名)') + '（' + esc(fmtDate(p.updatedAt)) + '）</option>'
+      ).join('');
+      if (currentId) document.getElementById('prompt-select').value = currentId;
+    }
+
+    function fillForm(p) {
+      document.getElementById('prompt-name').value = p?.name || '';
+      document.getElementById('prompt-desc').value = p?.description || '';
+      document.getElementById('prompt-content').value = p?.content || '';
+      updateCount();
+      setEditState();
+    }
+
+    document.getElementById('prompt-content').addEventListener('input', updateCount);
+
+    document.getElementById('prompt-search').addEventListener('input', (e) => {
+      loadPrompts(e.target.value.trim()).catch(err => {
+        showMsg(document.getElementById('list-msg'), '載入失敗：' + err.message, true);
+      });
+    });
+
+    document.getElementById('prompt-select').addEventListener('change', (e) => {
+      currentId = e.target.value || null;
+      fillForm(allPrompts.find(p => p._id === currentId) || null);
+      showMsg(document.getElementById('save-msg'), '');
+    });
+
+    document.getElementById('btn-new').addEventListener('click', () => {
+      currentId = null;
+      document.getElementById('prompt-select').value = '';
+      fillForm(null);
+      showMsg(document.getElementById('save-msg'), '已建立新的空白 prompt，請輸入內容後按儲存。');
+    });
+
+    document.getElementById('btn-copy').addEventListener('click', () => {
+      const p = allPrompts.find(x => x._id === currentId);
+      if (!p) {
+        showMsg(document.getElementById('save-msg'), '請先選擇要複製的 prompt', true);
+        return;
+      }
+      currentId = null;
+      document.getElementById('prompt-select').value = '';
+      fillForm({ name: p.name + '（複製）', description: p.description, content: p.content });
+      showMsg(document.getElementById('save-msg'), '已複製成新的 prompt，修改後按儲存（原本的 prompt 不會變）。');
+    });
+
+    document.getElementById('btn-delete').addEventListener('click', async () => {
+      if (!currentId) {
+        showMsg(document.getElementById('save-msg'), '請先選擇要刪除的 prompt', true);
+        return;
+      }
+      if (!confirm('確定要刪除此分析 prompt 嗎？')) return;
+      try {
+        const r = await fetch(apiBase + '/' + currentId, { method: 'DELETE' });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.message || '刪除失敗');
+        currentId = null;
+        await loadPrompts(document.getElementById('prompt-search').value.trim());
+        fillForm(null);
+        showMsg(document.getElementById('save-msg'), '已刪除。');
+      } catch (e) {
+        showMsg(document.getElementById('save-msg'), '刪除失敗：' + e.message, true);
+      }
+    });
+
+    document.getElementById('btn-save').addEventListener('click', async () => {
+      const name = document.getElementById('prompt-name').value.trim();
+      const description = document.getElementById('prompt-desc').value.trim();
+      const content = document.getElementById('prompt-content').value.trim();
+      if (!name) return showMsg(document.getElementById('save-msg'), '請填寫名稱', true);
+      if (!content) return showMsg(document.getElementById('save-msg'), '請輸入 prompt 內容', true);
+      try {
+        const r = await fetch(currentId ? (apiBase + '/' + currentId) : apiBase, {
+          method: currentId ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, description, content })
+        });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.message || '儲存失敗');
+        currentId = d.data._id;
+        await loadPrompts(document.getElementById('prompt-search').value.trim());
+        setEditState();
+        showMsg(document.getElementById('save-msg'), '已儲存。');
+      } catch (e) {
+        showMsg(document.getElementById('save-msg'), '儲存失敗：' + e.message, true);
+      }
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+      fillForm(null);
+      loadPrompts().catch(err => {
+        showMsg(document.getElementById('list-msg'), '載入失敗：' + err.message, true);
+      });
+    });
+  </script>
+</body>
+</html>

@@ -15,6 +15,11 @@ const {
   LiveTranscriptSegment
 } = require('../models/Record');
 const { VideoReviewTranscriptSegment } = require('../models/VideoReviewTranscript');
+const { VideoReviewInterview } = require('../models/VideoReviewInterview');
+const MicrophoneVoice = require('../models/MicrophoneVoice');
+const AiResponse = require('../models/AiResponse');
+const FullConversation = require('../models/FullConversation');
+const AnalysisResult = require('../models/AnalysisResult');
 
 function ensureTimestamp(body) {
   const timestamp = body.timestamp ? new Date(body.timestamp) : new Date();
@@ -208,7 +213,12 @@ router.get('/stats', async (req, res, next) => {
       physiological: await Physiological.countDocuments(),
       vr_conversation: await VrConversation.countDocuments(),
       live_transcript: await LiveTranscriptSegment.countDocuments(),
-      video_review_transcript: await VideoReviewTranscriptSegment.countDocuments()
+      video_review_transcript: await VideoReviewTranscriptSegment.countDocuments(),
+      video_review_interview: await VideoReviewInterview.countDocuments(),
+      microphone_voice: await MicrophoneVoice.countDocuments(),
+      ai_response: await AiResponse.countDocuments(),
+      full_conversation: await FullConversation.countDocuments(),
+      analysis_result: await AnalysisResult.countDocuments()
     };
     res.json({ success: true, counts });
   } catch (e) {
@@ -235,6 +245,67 @@ router.get('/records', async (req, res, next) => {
       // 依音軌裡的起始時間排序(不是 createdAt)，computer/microphone 兩軌交錯排出來就是一來一往的對話順序。
       const list = await VideoReviewTranscriptSegment.find(vquery)
         .sort({ startSec: 1, seq: 1 })
+        .limit(Number(limit))
+        .lean();
+      return res.json({ success: true, data: list });
+    }
+
+    // VideoReviewInterview 同樣是 uid/createdAt 命名（見 models/VideoReviewInterview.js）
+    if (type === 'video_review_interview') {
+      const iquery = {};
+      if (userId) iquery.uid = userId;
+      if (from || to) {
+        iquery.createdAt = {};
+        if (from) iquery.createdAt.$gte = new Date(from);
+        if (to) iquery.createdAt.$lte = new Date(to);
+      }
+      const list = await VideoReviewInterview.find(iquery)
+        .sort({ createdAt: -1 })
+        .limit(Number(limit))
+        .lean();
+      return res.json({ success: true, data: list });
+    }
+
+    // MicrophoneVoice（分析流程 /analysis/microphone 的 Azure 語音辨識結果）同樣是 uid 命名，依音檔起始時間排序
+    if (type === 'microphone_voice') {
+      const mquery = {};
+      if (userId) mquery.uid = userId;
+      const list = await MicrophoneVoice.find(mquery)
+        .sort({ uid: 1, recognizedAt: -1, startSec: 1 })
+        .limit(Number(limit))
+        .lean();
+      return res.json({ success: true, data: list });
+    }
+
+    // AnalysisResult（分析流程最後一頁的 AI 分析結果），依受試者 → 分析時間新到舊；資料包全文太長不回傳
+    if (type === 'analysis_result') {
+      const rquery = {};
+      if (userId) rquery.uid = userId;
+      const list = await AnalysisResult.find(rquery)
+        .select('-inputText')
+        .sort({ uid: 1, analyzedAt: -1 })
+        .limit(Number(limit))
+        .lean();
+      return res.json({ success: true, data: list });
+    }
+
+    // FullConversation（分析流程 /analysis/conversation 整合出的完整對話），依受試者 → 整合時間新到舊 → 對話順序
+    if (type === 'full_conversation') {
+      const fquery = {};
+      if (userId) fquery.uid = userId;
+      const list = await FullConversation.find(fquery)
+        .sort({ uid: 1, mergedAt: -1, seq: 1 })
+        .limit(Number(limit))
+        .lean();
+      return res.json({ success: true, data: list });
+    }
+
+    // AiResponse（分析流程 /analysis/ai-response 從 video/failed_uploads 匯入的 AI 學生回覆），依受試者 → 匯入時間新到舊 → 回覆時間排序
+    if (type === 'ai_response') {
+      const aquery = {};
+      if (userId) aquery.userId = userId;
+      const list = await AiResponse.find(aquery)
+        .sort({ userId: 1, importedAt: -1, timestamp: 1 })
         .limit(Number(limit))
         .lean();
       return res.json({ success: true, data: list });

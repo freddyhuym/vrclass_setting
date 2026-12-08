@@ -80,6 +80,18 @@
       border-radius: 4px;
       padding: 0.45rem 0.7rem;
     }
+    .toolbar button.btn-export {
+      background: #1e88e5;
+      border-color: #1e88e5;
+      color: #fff;
+    }
+    .toolbar button.btn-export:disabled { opacity: 0.6; cursor: wait; }
+    .export-status {
+      color: #475569;
+      font-size: 0.85rem;
+      margin: -0.25rem 0 0.75rem;
+      min-height: 1em;
+    }
     .list-head {
       color: #475569;
       font-size: 0.95rem;
@@ -179,8 +191,11 @@
         <option value="200">200</option>
       </select>
       <button id="btnLoad" type="button">Reload</button>
-      <button id="btnCsv" type="button">下載 CSV</button>
+      <button id="btnCsv" type="button" title="只下載畫面上已載入的資料（最多 1000 筆，套用關鍵字篩選）">下載 CSV（目前顯示）</button>
+      <button id="btnExportOne" type="button" class="btn-export" title="從資料庫直接匯出這個 collection 的所有資料，有填 userId/uid 就只匯出該受試者">下載此表全部</button>
+      <button id="btnExportAll" type="button" class="btn-export" title="所有 collection 打包成一個 ZIP，一表一個 CSV；有填 userId/uid 就只匯出該受試者">下載所有表（ZIP）</button>
     </section>
+    <div id="exportStatus" class="export-status"></div>
 
     <div id="summary" class="list-head">Loading...</div>
     <div style="overflow-x:auto;">
@@ -210,7 +225,12 @@
       { type: 'physiological', collection: 'physiologicals' },
       { type: 'vr_conversation', collection: 'vrconversations' },
       { type: 'live_transcript', collection: 'livetranscriptsegments' },
-      { type: 'video_review_transcript', collection: 'videoreviewtranscriptsegments' }
+      { type: 'video_review_transcript', collection: 'videoreviewtranscriptsegments' },
+      { type: 'video_review_interview', collection: 'videoreviewinterviews' },
+      { type: 'microphone_voice', collection: 'microphone_voice' },
+      { type: 'ai_response', collection: 'ai_response' },
+      { type: 'full_conversation', collection: 'full_conversation' },
+      { type: 'analysis_result', collection: 'analysis_result' }
     ];
     const VR_COLLECTIONS = [
       'event_lookingdatas',
@@ -235,6 +255,7 @@
     function levelColumnLabel() {
       if (selectedType === 'survey_final_answer') return '問卷頁面';
       if (selectedType === 'video_review_transcript') return '音軌';
+      if (selectedType === 'video_review_interview') return '時間軸標籤';
       return '關卡名稱';
     }
     function theadLab() {
@@ -257,6 +278,79 @@
           <th style="width: 10%;">音軌</th>
           <th style="width: 52%;">內容</th>
         </tr>`;
+    }
+    /** microphone_voice 專用欄位：分析流程對受試者麥克風音檔做的 Azure 語音辨識，一句一筆 */
+    function theadMicrophoneVoice() {
+      return `
+        <tr>
+          <th style="width: 7%;">受試者編號(UID)</th>
+          <th style="width: 11%;">檔案名稱</th>
+          <th style="width: 11%;">runId</th>
+          <th style="width: 5%;">句</th>
+          <th style="width: 6%;">起始(秒)</th>
+          <th style="width: 6%;">終止(秒)</th>
+          <th style="width: 22%;">內容</th>
+          <th style="width: 11%;">檔案產生時間</th>
+          <th style="width: 11%;">辨識時間</th>
+          <th style="width: 10%;">辨識模型</th>
+        </tr>`;
+    }
+    /** ai_response 專用欄位：Unity failed_uploads 裡每則 AI 學生回覆的 json，欄位原樣列出 */
+    function theadAiResponse() {
+      return `
+        <tr>
+          <th style="width: 6%;">受試者編號(UID)</th>
+          <th style="width: 9%;">runId</th>
+          <th style="width: 8%;">levelName</th>
+          <th style="width: 6%;">studentName</th>
+          <th style="width: 23%;">gptResponseText</th>
+          <th style="width: 11%;">timestamp</th>
+          <th style="width: 6%;">isSessionEnd</th>
+          <th style="width: 6%;">endedBy</th>
+          <th style="width: 6%;">sttText</th>
+          <th style="width: 6%;">voiceArousal</th>
+          <th style="width: 6%;">textSentiment</th>
+          <th style="width: 7%;">檔名</th>
+          <th style="width: 7%;">匯入時間</th>
+        </tr>`;
+    }
+    /** full_conversation 專用欄位：分析流程整合麥克風辨識 + AI 實際回應的完整對話，一個發言一筆 */
+    function theadFullConversation() {
+      return `
+        <tr>
+          <th style="width: 6%;">受試者編號(UID)</th>
+          <th style="width: 10%;">runId</th>
+          <th style="width: 4%;">句</th>
+          <th style="width: 9%;">時間</th>
+          <th style="width: 7%;">發話人</th>
+          <th style="width: 6%;">情緒</th>
+          <th style="width: 30%;">內容</th>
+          <th style="width: 7%;">來源</th>
+          <th style="width: 9%;">使用批次(mic / ai)</th>
+          <th style="width: 7%;">整合時間</th>
+          <th style="width: 5%;">模型</th>
+        </tr>`;
+    }
+    /** analysis_result 專用欄位：分析流程最後一頁的 AI 分析結果，一次分析一筆 */
+    function theadAnalysisResult() {
+      return `
+        <tr>
+          <th style="width: 6%;">受試者編號(UID)</th>
+          <th style="width: 10%;">runId</th>
+          <th style="width: 10%;">分析時間</th>
+          <th style="width: 10%;">prompt</th>
+          <th style="width: 6%;">模型</th>
+          <th style="width: 10%;">使用對話批次</th>
+          <th style="width: 48%;">分析結果</th>
+        </tr>`;
+    }
+    function theadForLabType(t) {
+      if (t === 'analysis_result') return theadAnalysisResult();
+      if (t === 'full_conversation') return theadFullConversation();
+      if (t === 'ai_response') return theadAiResponse();
+      if (t === 'video_review_transcript') return theadVideoReviewTranscript();
+      if (t === 'microphone_voice') return theadMicrophoneVoice();
+      return theadLab();
     }
     const THEAD_VR = `
         <tr>
@@ -304,8 +398,7 @@
           dataMode = 'lab';
           selectedType = card.dataset.type;
           page = 1;
-          document.getElementById('thead').innerHTML =
-            selectedType === 'video_review_transcript' ? theadVideoReviewTranscript() : theadLab();
+          document.getElementById('thead').innerHTML = theadForLabType(selectedType);
           loadRows();
         });
       });
@@ -377,6 +470,10 @@
         const tag = '[第' + (Number(row.seq) + 1) + '句｜' + fmt(row.startSec) + '~' + fmt(row.endSec) + '] ';
         return tag + (row.text || '');
       }
+      if (row.type === 'video_review_interview') {
+        const seq = Number.isFinite(Number(row.seq)) ? '第' + row.seq + '句：' : '';
+        return seq + (row.text || '');
+      }
       if (row.type === 'vr_conversation' || row.sttText != null || row.gptResponseText != null) {
         const parts = [];
         if (row.studentName) parts.push('問題學生:' + row.studentName);
@@ -419,6 +516,14 @@
       if (row.type === 'video_review_transcript') {
         return row.source === 'computer' ? '電腦/AI' : row.source === 'microphone' ? '受試者麥克風' : (row.source || '—');
       }
+      if (row.type === 'video_review_interview') {
+        if (!row.tagName) return '(無標籤)';
+        // 同名標籤（例如好幾個「覺察正確」）靠影片時間區分，格式同 video-review.html 的 分:秒
+        const sec = Number(row.tagTimeOnVideoSec);
+        if (!Number.isFinite(sec)) return row.tagName;
+        const t = Math.max(0, Math.floor(sec));
+        return row.tagName + ' ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+      }
       return row.levelName || row.experimentCode || '—';
     }
 
@@ -434,6 +539,33 @@
       // 兩軌交錯出來才是一來一往的對話順序，不是依 createdAt(轉錄完成時間，跟講話順序無關)排。
       if (selectedType === 'video_review_transcript') {
         rows.sort((a, b) => (Number(a.startSec) || 0) - (Number(b.startSec) || 0));
+        return rows;
+      }
+      // analysis_result：先依受試者、再依分析時間（新到舊）
+      if (selectedType === 'analysis_result') {
+        rows.sort((a, b) => String(a.uid).localeCompare(String(b.uid), 'en', { numeric: true })
+          || new Date(b.analyzedAt || 0) - new Date(a.analyzedAt || 0));
+        return rows;
+      }
+      // full_conversation：先依受試者、再依整合時間（新到舊）、再依對話順序
+      if (selectedType === 'full_conversation') {
+        rows.sort((a, b) => String(a.uid).localeCompare(String(b.uid), 'en', { numeric: true })
+          || new Date(b.mergedAt || 0) - new Date(a.mergedAt || 0)
+          || (Number(a.seq) || 0) - (Number(b.seq) || 0));
+        return rows;
+      }
+      // ai_response：先依受試者、再依回覆時間
+      if (selectedType === 'ai_response') {
+        rows.sort((a, b) => String(a.userId).localeCompare(String(b.userId), 'en', { numeric: true })
+          || new Date(b.importedAt || 0) - new Date(a.importedAt || 0)
+          || new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
+        return rows;
+      }
+      // microphone_voice：先依受試者、再依音檔起始時間（同一人一句一句照講話順序）
+      if (selectedType === 'microphone_voice') {
+        rows.sort((a, b) => String(a.uid).localeCompare(String(b.uid), 'en', { numeric: true })
+          || new Date(b.recognizedAt || 0) - new Date(a.recognizedAt || 0)
+          || (Number(a.startSec) || 0) - (Number(b.startSec) || 0));
         return rows;
       }
       rows.sort((a, b) => {
@@ -466,7 +598,7 @@
     function csvColumnsForRows(rows) {
       const preferred = dataMode === 'vr'
         ? ['_id', 'uid', 'mission_id', 'event_id', 'function_name', 'createdAt', 'updatedAt', 'eye_tracking', 'pupil_radius']
-        : ['_id', 'userId', 'uid', 'levelName', 'experimentCode', 'sessionId', 'stepKey', 'pageName', 'pagePath', 'contentName', 'surveyName', 'studentName', 'eventName', 'action', 'questionTitle', 'targetText', 'beforeValue', 'afterValue', 'source', 'seq', 'text', 'startSec', 'endSec', 'noSpeechProb', 'avgLogprob', 'timestamp', 'createdAt', 'updatedAt'];
+        : ['_id', 'userId', 'uid', 'levelName', 'experimentCode', 'sessionId', 'stepKey', 'pageName', 'pagePath', 'contentName', 'surveyName', 'studentName', 'eventName', 'action', 'questionTitle', 'targetText', 'beforeValue', 'afterValue', 'source', 'seq', 'text', 'startSec', 'endSec', 'runId', 'recognizedAt', 'importedAt', 'mergedAt', 'analyzedAt', 'promptName', 'resultText', 'speaker', 'role', 'emotion', 'fileName', 'fileCreatedAt', 'sttModel', 'noSpeechProb', 'avgLogprob', 'timestamp', 'createdAt', 'updatedAt'];
       const keys = new Set();
       rows.forEach((row) => Object.keys(row || {}).forEach((key) => keys.add(key)));
       const columns = preferred.filter((key) => keys.has(key));
@@ -556,6 +688,73 @@
       `;
         }).join('');
         document.getElementById('summary').textContent = `${rows.length} 筆 · videoreviewtranscriptsegments（依起始時間排序）`;
+      } else if (selectedType === 'analysis_result') {
+        document.getElementById('rows').innerHTML = current.map(r => `
+        <tr>
+          <td>${esc(r.uid != null ? r.uid : '-')}</td>
+          <td class="mono">${esc(r.runId || '')}</td>
+          <td>${r.analyzedAt ? esc(new Date(r.analyzedAt).toLocaleString()) : ''}</td>
+          <td>${esc(r.promptName || '')}</td>
+          <td>${esc(r.model || '')}</td>
+          <td class="mono">${esc(r.conversationRunId || '')}</td>
+          <td style="white-space: pre-wrap;">${esc(r.resultText || '')}</td>
+        </tr>
+      `).join('');
+        document.getElementById('summary').textContent = `${rows.length} 筆 · analysis_result（依受試者 → 分析時間新到舊）`;
+      } else if (selectedType === 'full_conversation') {
+        document.getElementById('rows').innerHTML = current.map(r => `
+        <tr>
+          <td>${esc(r.uid != null ? r.uid : '-')}</td>
+          <td class="mono">${esc(r.runId || '')}</td>
+          <td class="mono">${Number.isFinite(Number(r.seq)) ? Number(r.seq) + 1 : ''}</td>
+          <td>${r.time ? (r.timeEstimated ? '≈' : '') + esc(new Date(r.time).toLocaleString()) : ''}</td>
+          <td>${esc(r.speaker || '')}</td>
+          <td>${esc(r.emotion || '')}</td>
+          <td>${esc(r.text || '')}</td>
+          <td>${esc(r.source || '')}</td>
+          <td class="mono">${esc((r.micRunId || '-') + ' / ' + (r.aiRunId || '-'))}</td>
+          <td>${r.mergedAt ? esc(new Date(r.mergedAt).toLocaleString()) : ''}</td>
+          <td>${esc(r.model || '')}</td>
+        </tr>
+      `).join('');
+        document.getElementById('summary').textContent = `${rows.length} 筆 · full_conversation（依受試者 → 整合時間新到舊 → 對話順序）`;
+      } else if (selectedType === 'ai_response') {
+        const fmtVal = (v) => v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+        document.getElementById('rows').innerHTML = current.map(r => `
+        <tr>
+          <td>${esc(r.userId != null ? r.userId : '-')}</td>
+          <td class="mono">${esc(r.runId || '')}</td>
+          <td>${esc(r.levelName || '')}</td>
+          <td>${esc(r.studentName || '')}</td>
+          <td>${esc(r.gptResponseText || '')}</td>
+          <td>${r.timestamp ? esc(new Date(r.timestamp).toLocaleString()) : ''}</td>
+          <td>${esc(fmtVal(r.isSessionEnd))}</td>
+          <td>${esc(fmtVal(r.endedBy))}</td>
+          <td>${esc(fmtVal(r.sttText))}</td>
+          <td>${esc(fmtVal(r.voiceArousal))}</td>
+          <td>${esc(fmtVal(r.textSentiment))}</td>
+          <td class="mono">${esc(r.fileName || '')}</td>
+          <td>${r.importedAt ? esc(new Date(r.importedAt).toLocaleString()) : ''}</td>
+        </tr>
+      `).join('');
+        document.getElementById('summary').textContent = `${rows.length} 筆 · ai_response（依受試者 → 匯入時間新到舊 → 回覆時間排序）`;
+      } else if (selectedType === 'microphone_voice') {
+        const fmtSec = (s) => Number.isFinite(Number(s)) ? Number(s).toFixed(2) : '';
+        document.getElementById('rows').innerHTML = current.map(r => `
+        <tr>
+          <td>${esc(r.uid != null ? r.uid : '-')}</td>
+          <td class="mono">${esc(r.fileName || '')}</td>
+          <td class="mono">${esc(r.runId || '')}</td>
+          <td class="mono">${Number.isFinite(Number(r.seq)) ? Number(r.seq) + 1 : ''}</td>
+          <td class="mono">${esc(fmtSec(r.startSec))}</td>
+          <td class="mono">${esc(fmtSec(r.endSec))}</td>
+          <td>${esc(r.text || '')}</td>
+          <td>${r.fileCreatedAt ? esc(new Date(r.fileCreatedAt).toLocaleString()) : ''}</td>
+          <td>${(r.recognizedAt || r.createdAt) ? esc(new Date(r.recognizedAt || r.createdAt).toLocaleString()) : ''}</td>
+          <td>${esc(r.sttModel || '')}</td>
+        </tr>
+      `).join('');
+        document.getElementById('summary').textContent = `${rows.length} 筆 · microphone_voice（依受試者 → 辨識時間新到舊 → 起始時間排序）`;
       } else {
         document.getElementById('rows').innerHTML = current.map(r => {
           return `
@@ -614,8 +813,57 @@
       renderTable();
     }
 
+    /** 完整匯出：交給伺服器串流產生檔案（/api/data-export），瀏覽器直接下載，不經過頁面記憶體 */
+    function currentCollectionName() {
+      return dataMode === 'vr' ? selectedVr : labCollectionNameByType(selectedType);
+    }
+
+    async function exportFromServer(all) {
+      const id = document.getElementById('userId').value.trim();
+      const status = document.getElementById('exportStatus');
+      const buttons = [document.getElementById('btnExportOne'), document.getElementById('btnExportAll')];
+      const qs = new URLSearchParams();
+      if (id) qs.set('id', id);
+      if (!all) qs.set('name', currentCollectionName());
+      const target = all ? '所有表' : currentCollectionName();
+      const who = id ? `受試者「${id}」` : '所有受試者（未填 userId/uid）';
+
+      buttons.forEach((b) => { b.disabled = true; });
+      status.textContent = '計算筆數中…';
+      try {
+        const r = await fetch('/api/data-export/count?' + qs.toString());
+        if (r.status === 404) throw new Error('後台找不到匯出功能（/api/data-export），請重新啟動後台（npm start）後再試');
+        const d = await r.json().catch(() => { throw new Error('後台回應不是 JSON（HTTP ' + r.status + '）'); });
+        if (!d.success) throw new Error(d.message || '計算筆數失敗');
+        if (!d.total) {
+          status.textContent = '';
+          alert(`${target}裡沒有${who}的資料`);
+          return;
+        }
+        const msg = `即將下載 ${target}，${who}，共 ${d.total.toLocaleString()} 筆。` +
+          (all ? '\n會打包成 ZIP，一個 collection 一個 CSV。' : '') +
+          (d.total > 1000000 ? '\n超過 100 萬筆的表會切成多個 CSV（Excel 單一工作表放不下）並打包成 ZIP。' : '') +
+          (!id ? '\n沒有填 userId/uid，檔案可能非常大、需要較久時間。' : '') +
+          '\n\n註：關鍵字與 sessionId 篩選不套用在完整匯出。確定下載？';
+        if (!confirm(msg)) { status.textContent = ''; return; }
+        const url = '/api/data-export/' + (all ? 'all' : 'collection') + '?' + qs.toString();
+        const a = document.createElement('a');
+        a.href = url;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        status.textContent = `已開始下載 ${target}（${d.total.toLocaleString()} 筆），檔案由伺服器邊產生邊傳送，進度請看瀏覽器的下載列表。`;
+      } catch (e) {
+        status.textContent = '匯出失敗：' + e.message;
+      } finally {
+        buttons.forEach((b) => { b.disabled = false; });
+      }
+    }
+
     document.getElementById('btnLoad').addEventListener('click', () => { page = 1; loadAllCounts().then(() => loadRows()); });
     document.getElementById('btnCsv').addEventListener('click', downloadCsv);
+    document.getElementById('btnExportOne').addEventListener('click', () => exportFromServer(false));
+    document.getElementById('btnExportAll').addEventListener('click', () => exportFromServer(true));
     document.getElementById('search').addEventListener('input', () => { page = 1; renderTable(); });
     document.getElementById('sortField').addEventListener('change', renderTable);
     document.getElementById('sortDir').addEventListener('change', renderTable);

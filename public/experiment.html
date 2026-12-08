@@ -342,6 +342,111 @@
     .survey-card.survey-q .survey-q-title {
       margin-bottom: 1rem;
     }
+    .survey-scale {
+      border-collapse: collapse;
+      margin: 0.25rem auto 0;
+      font-size: 18px;
+      color: #1f2937;
+    }
+    .survey-scale td {
+      text-align: center;
+      padding: 6px 14px;
+    }
+    .survey-scale-num {
+      font-size: 16px;
+      position: relative;
+      left: -1px;
+    }
+    .survey-scale-desc {
+      white-space: nowrap;
+      padding: 6px 20px !important;
+    }
+    .survey-scale-cell label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      cursor: pointer;
+    }
+    .survey-scale-cell label:hover {
+      background: rgba(38, 166, 154, 0.08);
+    }
+    /* 要比後面的 .survey-form input[type="radio"]（margin-right:8px）優先，否則圓圈會偏左 */
+    .survey-form .survey-scale-cell input[type="radio"] {
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      cursor: pointer;
+      accent-color: #26a69a;
+    }
+    /* 問卷步驟頁最上方的量表標題 */
+    .survey-step-title {
+      margin: 0 0 1rem;
+      font-size: 28px;
+      text-align: center;
+    }
+    /* 頁面說明（SurveyJS page.description） */
+    .survey-page-desc {
+      margin: 0;
+      font-size: 18px;
+      color: #4b5563;
+      line-height: 1.7;
+      white-space: pre-line;
+    }
+    .survey-card--header h4 + .survey-page-desc {
+      margin-top: 0.5rem;
+    }
+    /* 矩陣題（SurveyJS matrix）：每列一個子題，每欄一個選項 */
+    .survey-matrix-wrap {
+      overflow-x: auto;
+    }
+    .survey-matrix {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 18px;
+      color: #1f2937;
+    }
+    .survey-matrix th {
+      font-weight: 500;
+      font-size: 16px;
+      text-align: center;
+      padding: 8px 6px;
+      vertical-align: bottom;
+    }
+    .survey-matrix td {
+      text-align: center;
+      padding: 4px 6px;
+      border-top: 1px solid #f1f5f9;
+    }
+    .survey-matrix td.survey-matrix-row {
+      text-align: left;
+      padding: 10px 12px 10px 0;
+      min-width: 160px;
+    }
+    .survey-matrix tr.survey-matrix-missing td.survey-matrix-row {
+      color: #dc2626;
+    }
+    .survey-matrix-cell label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      cursor: pointer;
+    }
+    .survey-matrix-cell label:hover {
+      background: rgba(38, 166, 154, 0.08);
+    }
+    .survey-form .survey-matrix-cell input[type="radio"] {
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      cursor: pointer;
+      accent-color: #26a69a;
+    }
     .survey-card .survey-choices label:last-child {
       margin-bottom: 0;
     }
@@ -718,11 +823,38 @@
           completed: false,
           surveyId: step.refKey || '',
           surveyName: json.title || '量表',
+          title: json.title || '',
           questionMeta: {}
         };
 
+        // 矩陣題的 radio：name = 題名__列索引，data-matrix = 題名，data-row = 列 value
+        function matrixInputs(name, extraSelector = '') {
+          return container.querySelectorAll(`input[data-matrix="${CSS.escape(name)}"]${extraSelector}`);
+        }
+
+        function getMatrixRows(el) {
+          return (Array.isArray(el?.rows) ? el.rows : []).map((r, i) => ({
+            value: String(typeof r === 'object' && r ? (r.value ?? r.text ?? ('row' + (i + 1))) : r),
+            text: String(typeof r === 'object' && r ? (r.text ?? r.value ?? '') : r)
+          }));
+        }
+
+        function getMatrixColumns(el) {
+          return (Array.isArray(el?.columns) ? el.columns : []).map((c, i) => ({
+            value: String(typeof c === 'object' && c ? (c.value ?? c.text ?? ('column' + (i + 1))) : c),
+            text: String(typeof c === 'object' && c ? (c.text ?? c.value ?? '') : c)
+          }));
+        }
+
         function readAnswer(name, type) {
           if (!name) return undefined;
+          if (type === 'matrix') {
+            const obj = {};
+            matrixInputs(name, ':checked').forEach((node) => {
+              obj[node.dataset.row] = node.value;
+            });
+            return obj;
+          }
           if (type === 'checkbox') {
             return Array.from(container.querySelectorAll(`input[name="${name}"]:checked`)).map(x => x.value);
           }
@@ -736,6 +868,13 @@
 
         function writeAnswer(name, type, value) {
           if (!name) return;
+          if (type === 'matrix') {
+            const obj = (value && typeof value === 'object' && !Array.isArray(value)) ? value : {};
+            matrixInputs(name).forEach((node) => {
+              node.checked = String(obj[node.dataset.row] ?? '') === String(node.value);
+            });
+            return;
+          }
           if (type === 'checkbox') {
             const vals = Array.isArray(value) ? value : [];
             container.querySelectorAll(`input[name="${name}"]`).forEach((node) => {
@@ -760,6 +899,14 @@
             const el = elements[i];
             const name = el.name || '';
             const val = surveyRuntime.answers[name];
+            if (el.type === 'matrix') {
+              // 必填矩陣題：每一列都要作答
+              if (el.isRequired || el.isAllRowRequired) {
+                const obj = (val && typeof val === 'object') ? val : {};
+                if (getMatrixRows(el).some(r => !obj[r.value])) return false;
+              }
+              continue;
+            }
             if (el.isRequired) {
               if (Array.isArray(val) && !val.length) return false;
               if (!Array.isArray(val) && (val === undefined || val === null || String(val).trim() === '')) return false;
@@ -780,7 +927,9 @@
           parts.push(`<div class="survey-wrapper survey-material-card">`);
           parts.push(`<div class="survey-material-content">`);
           parts.push(`<div class="survey-complete-wrap">`);
-          parts.push(`<p class="survey-complete-title">基本資料問卷填寫完成</p>`);
+          // 依各量表標題顯示「XXX填寫完成」，沒有標題時才用通用文字
+          const doneTitle = surveyRuntime.title ? (surveyRuntime.title + '填寫完成') : '問卷填寫完成';
+          parts.push(`<p class="survey-complete-title">${escapeHtml(doneTitle)}</p>`);
           parts.push(`<p class="survey-complete-sub">請按下一步繼續</p>`);
           parts.push(`</div>`);
           parts.push(`</div>`);
@@ -795,10 +944,18 @@
           const parts = [];
           // 仿 Google 表單：每一題各自一張卡（有頁標題的話頁標題也是一張卡）
           parts.push(`<div class="survey-wrapper survey-form">`);
-          // 只有量表裡真的有填頁標題才顯示，不自動補「第 N 頁」
-          if (page.title) {
-            parts.push(`<div class="survey-card survey-card--header"><h4>${escapeHtml(page.title)}</h4></div>`);
+          // 量表標題（SurveyJS json.title），顯示在問卷頁最上方，每頁都有
+          if (surveyRuntime.title) {
+            parts.push(`<h2 class="survey-title survey-step-title">${escapeHtml(surveyRuntime.title)}</h2>`);
           }
+          // 只有量表裡真的有填頁標題／頁說明才顯示，不自動補「第 N 頁」
+          if (page.title || page.description) {
+            parts.push(`<div class="survey-card survey-card--header">`);
+            if (page.title) parts.push(`<h4>${escapeHtml(page.title)}</h4>`);
+            if (page.description) parts.push(`<p class="survey-page-desc">${escapeHtml(String(page.description).replace(/\r\n/g, '\n'))}</p>`);
+            parts.push(`</div>`);
+          }
+          const showMissingRows = !!errorText;
           elements.forEach((el, qIdx) => {
             const qName = escapeHtml(el.name || ('q_' + pIdx + '_' + qIdx));
             const qTitle = escapeHtml(el.title || el.name || ('題目 ' + (qIdx + 1)));
@@ -830,16 +987,47 @@
               });
               parts.push(`</select>`);
             } else if (el.type === 'rating') {
-              const rateMax = Number(el.rateMax || 5);
-              parts.push(`<div class="survey-choices">`);
-              for (let i = 1; i <= rateMax; i++) {
-                parts.push(`<label style="display:inline-block;margin-right:0.75rem;"><input type="radio" name="${qName}" value="${i}"> ${i}</label>`);
+              // 仿 Google 表單線性量表：上排數字、下排圓圈，左右兩端顯示描述
+              let rateVals = [];
+              if (Array.isArray(el.rateValues) && el.rateValues.length) {
+                rateVals = el.rateValues.map(v => (v && typeof v === 'object') ? (v.value ?? v.text) : v);
+              } else {
+                const rateMin = Number(el.rateMin ?? 1);
+                const rateMax = Number(el.rateMax ?? 5);
+                const rateStep = Number(el.rateStep || 1);
+                for (let v = rateMin; v <= rateMax; v += rateStep) rateVals.push(v);
               }
-              parts.push(`</div>`);
+              const minDesc = el.minRateDescription || '非常不同意';
+              const maxDesc = el.maxRateDescription || '非常同意';
+              parts.push(`<table class="survey-scale"><tr><td></td>`);
+              rateVals.forEach(v => parts.push(`<td class="survey-scale-num">${escapeHtml(String(v))}</td>`));
+              parts.push(`<td></td></tr><tr><td class="survey-scale-desc">${escapeHtml(minDesc)}</td>`);
+              rateVals.forEach(v => {
+                parts.push(`<td class="survey-scale-cell"><label><input type="radio" name="${qName}" value="${escapeHtml(String(v))}"></label></td>`);
+              });
+              parts.push(`<td class="survey-scale-desc">${escapeHtml(maxDesc)}</td></tr></table>`);
+            } else if (el.type === 'matrix') {
+              const rows = getMatrixRows(el);
+              const cols = getMatrixColumns(el);
+              const rawQName = el.name || ('q_' + pIdx + '_' + qIdx);
+              const saved = surveyRuntime.answers[rawQName] || {};
+              parts.push(`<div class="survey-matrix-wrap"><table class="survey-matrix"><thead><tr><th></th>`);
+              cols.forEach(c => parts.push(`<th>${escapeHtml(c.text)}</th>`));
+              parts.push(`</tr></thead><tbody>`);
+              rows.forEach((r, rIdx) => {
+                const missing = showMissingRows && (el.isRequired || el.isAllRowRequired) && !saved[r.value];
+                parts.push(`<tr${missing ? ' class="survey-matrix-missing"' : ''}><td class="survey-matrix-row">${escapeHtml(r.text)}</td>`);
+                cols.forEach(c => {
+                  parts.push(`<td class="survey-matrix-cell"><label><input type="radio" name="${qName}__${rIdx}" data-matrix="${qName}" data-row="${escapeHtml(r.value)}" value="${escapeHtml(c.value)}" aria-label="${escapeHtml(r.text + ' ' + c.text)}"></label></td>`);
+                });
+                parts.push(`</tr>`);
+              });
+              parts.push(`</tbody></table></div>`);
             } else {
               const inputType = el.inputType === 'date' ? 'date' : 'text';
               const placeholder = inputType === 'date' ? '' : '請輸入';
-              parts.push(`<input type="${inputType}" name="${qName}" style="width:100%;" placeholder="${placeholder}">`);
+              // autocomplete="off"：不顯示瀏覽器記住的先前輸入，避免受試者直接點選
+              parts.push(`<input type="${inputType}" name="${qName}" style="width:100%;" placeholder="${placeholder}" autocomplete="off">`);
             }
             parts.push(`</div>`);
           });
@@ -862,6 +1050,10 @@
               pageNo: pIdx + 1,
               pageTitle: page.title || ('第 ' + (pIdx + 1) + ' 頁')
             };
+            if (el.type === 'matrix') {
+              surveyRuntime.questionMeta[rawName].matrixRows = getMatrixRows(el);
+              surveyRuntime.questionMeta[rawName].matrixColumns = getMatrixColumns(el);
+            }
             writeAnswer(rawName, el.type || 'text', surveyRuntime.answers[rawName]);
           });
 
@@ -906,8 +1098,11 @@
                 targetText: meta.questionTitle
               });
             }
-            if (type === 'checkbox' || type === 'radiogroup' || type === 'rating') {
-              container.querySelectorAll(`[name="${rawName}"]`).forEach((node) => {
+            if (type === 'checkbox' || type === 'radiogroup' || type === 'rating' || type === 'matrix') {
+              const nodes = type === 'matrix'
+                ? matrixInputs(rawName)
+                : container.querySelectorAll(`[name="${rawName}"]`);
+              nodes.forEach((node) => {
                 node.addEventListener('click', postQuestionClick);
                 node.addEventListener('focus', postQuestionClick);
                 node.addEventListener('change', async () => {
@@ -1056,7 +1251,7 @@
             surveyRuntime.completed = true;
             const finalAnswers = Object.entries(surveyRuntime.answers).map(([questionName, answer]) => {
               const meta = surveyRuntime.questionMeta[questionName] || {};
-              return {
+              const entry = {
                 pageNo: meta.pageNo,
                 pageTitle: meta.pageTitle,
                 questionName,
@@ -1065,6 +1260,16 @@
                 required: meta.required,
                 answer
               };
+              // 矩陣題：answer 是 { 列value: 欄value }（同 SurveyJS 格式），另附可讀版本 [{ row, answer }]
+              if (meta.questionType === 'matrix' && answer && typeof answer === 'object') {
+                const colText = {};
+                (meta.matrixColumns || []).forEach(c => { colText[c.value] = c.text; });
+                entry.answerText = (meta.matrixRows || []).map(r => ({
+                  row: r.text,
+                  answer: answer[r.value] !== undefined ? (colText[answer[r.value]] ?? answer[r.value]) : ''
+                }));
+              }
+              return entry;
             });
             await postSurveyFinal({
               pageName: step.key,
@@ -1123,6 +1328,10 @@
           (isSetUid ? ' exp-custom-frame--set-uid' : '') +
           (isVideoReview ? ' exp-custom-frame--auto-height' : '');
         iframe.src = step.customPath;
+        // video-review 影片下方的訪談區塊要錄音
+        if (isVideoReview) {
+          iframe.allow = 'microphone';
+        }
         container.appendChild(iframe);
         if (isSetUid) {
           document.getElementById('btn-primary-next').disabled = true;

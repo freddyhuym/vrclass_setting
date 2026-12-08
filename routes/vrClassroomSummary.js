@@ -4,6 +4,7 @@ const path = require('path');
 const router = express.Router();
 const { COLLECTIONS, EventLookingData } = require('../models/vrLegacyData');
 const { VideoReviewTranscriptSegment } = require('../models/VideoReviewTranscript');
+const { VideoReviewInterview } = require('../models/VideoReviewInterview');
 const openaiStt = require('../providers/openaiSttClient');
 const { convertToCompressedMono, splitAudioIntoChunks } = require('../utils/audio');
 
@@ -266,6 +267,106 @@ router.get('/review-transcript/:uid', async (req, res, next) => {
     const rows = await VideoReviewTranscriptSegment.find({ uid })
       .sort({ startSec: 1, seq: 1 })
       .lean();
+    res.json({ success: true, data: rows });
+  } catch (e) {
+    next(e);
+  }
+});
+
+function numOrNull(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * 複盤頁影片下方「訪談」：即時語音辨識每完成一句，前端就送一筆存進 VideoReviewInterview
+ * （辨識在瀏覽器端跟 OpenAI 直連，金鑰走 /api/realtime-transcribe/token，這裡只收文字）。
+ * body: { sessionId, seq, text, tagName?, tagTimeOnVideoSec?, videoTimeSec?, recordStartedAt? }
+ * tagName 空 = 開始錄音時沒選標籤，存 null。
+ */
+router.post('/review-interview/:uid', async (req, res, next) => {
+  try {
+    const uid = String(req.params.uid || '').trim();
+    const b = req.body || {};
+    const sessionId = String(b.sessionId || '').trim();
+    const text = String(b.text || '').trim();
+    if (!uid) return res.status(400).json({ success: false, message: '缺少 uid' });
+    if (!sessionId) return res.status(400).json({ success: false, message: '缺少 sessionId' });
+    if (!text) return res.status(400).json({ success: false, message: '缺少辨識文字' });
+    const tagName = String(b.tagName || '').trim() || null;
+
+    const doc = await VideoReviewInterview.create({
+      uid,
+      sessionId,
+      seq: numOrNull(b.seq),
+      text,
+      tagName,
+      tagTimeOnVideoSec: tagName ? numOrNull(b.tagTimeOnVideoSec) : null,
+      videoTimeSec: numOrNull(b.videoTimeSec),
+      recordStartedAt: b.recordStartedAt ? new Date(b.recordStartedAt) : undefined
+    });
+    res.status(201).json({ success: true, data: doc });
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** 查某 uid 的訪談逐句紀錄（依講話先後） */
+router.get('/review-interview/:uid', async (req, res, next) => {
+  try {
+    const uid = String(req.params.uid || '').trim();
+    if (!uid) {
+      return res.status(400).json({ success: false, message: '缺少 uid' });
+    }
+    const rows = await VideoReviewInterview.find({ uid }).sort({ createdAt: 1 }).lean();
+    res.json({ success: true, data: rows });
+  } catch (e) {
+    next(e);
+  }
+});
+
+module.exports = router;/**
+ * 複盤頁影片下方「訪談」：即時語音辨識每完成一句，前端就送一筆存進 VideoReviewInterview
+ * （辨識在瀏覽器端跟 OpenAI 直連，金鑰走 /api/realtime-transcribe/token，這裡只收文字）。
+ * body: { sessionId, seq, text, tagName?, tagTimeOnVideoSec?, videoTimeSec?, recordStartedAt? }
+ * tagName 空 = 開始錄音時沒選標籤，存 null。
+ */
+router.post('/review-interview/:uid', async (req, res, next) => {
+  try {
+    const uid = String(req.params.uid || '').trim();
+    const b = req.body || {};
+    const sessionId = String(b.sessionId || '').trim();
+    const text = String(b.text || '').trim();
+    if (!uid) return res.status(400).json({ success: false, message: '缺少 uid' });
+    if (!sessionId) return res.status(400).json({ success: false, message: '缺少 sessionId' });
+    if (!text) return res.status(400).json({ success: false, message: '缺少辨識文字' });
+    const tagName = String(b.tagName || '').trim() || null;
+
+    const doc = await VideoReviewInterview.create({
+      uid,
+      sessionId,
+      seq: numOrNull(b.seq),
+      text,
+      tagName,
+      tagTimeOnVideoSec: tagName ? numOrNull(b.tagTimeOnVideoSec) : null,
+      videoTimeSec: numOrNull(b.videoTimeSec),
+      recordStartedAt: b.recordStartedAt ? new Date(b.recordStartedAt) : undefined
+    });
+    res.status(201).json({ success: true, data: doc });
+  } catch (e) {
+    next(e);
+  }
+});
+
+/** 查某 uid 的訪談錄音紀錄（依錄音順序） */
+router.get('/review-interview/:uid', async (req, res, next) => {
+  try {
+    const uid = String(req.params.uid || '').trim();
+    if (!uid) {
+      return res.status(400).json({ success: false, message: '缺少 uid' });
+    }
+    const rows = await VideoReviewInterview.find({ uid }).sort({ seq: 1 }).lean();
     res.json({ success: true, data: rows });
   } catch (e) {
     next(e);

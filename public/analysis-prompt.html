@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>分析流程 - AI 分析</title>
+  <link rel="stylesheet" href="/setting/styles.css">
+  <style>
+    .exp-container {
+      width: 1110px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 2.25rem 1.25rem 3rem;
+    }
+    .exp-card {
+      background: #ffffff;
+      border-radius: 3px;
+      border: 1px solid #d7dfdc;
+      padding: 1.75rem;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+    }
+    .entry-title {
+      margin: 0 0 0.35rem;
+      font-size: 1.8rem;
+      color: #1f2937;
+      text-align: center;
+    }
+    .info {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.3rem 1rem;
+      margin: 1rem auto 1.25rem;
+      max-width: 640px;
+      color: #334155;
+    }
+    .info dt { font-weight: 600; }
+    .info dd { margin: 0; }
+    .status {
+      text-align: center;
+      color: #475569;
+      margin: 0 0 1rem;
+    }
+    .status.error { color: #b91c1c; }
+    .status.working::before {
+      content: '';
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      margin-right: 8px;
+      vertical-align: -2px;
+      border: 2px solid #94a3b8;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .table-wrap {
+      max-height: 560px;
+      overflow: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+    }
+    .table-wrap[hidden] { display: none; }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 0.95rem;
+    }
+    th, td {
+      border-bottom: 1px solid #f1f5f9;
+      padding: 6px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+      white-space: nowrap;
+    }
+    td.num, td.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .exp-nav-main {
+      margin-top: 1rem;
+      text-align: center;
+    }
+    .primary-next-btn, .secondary-btn {
+      border-radius: 4px;
+      min-width: 120px;
+      padding: 0.55rem 1.1rem;
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 0 0.25rem;
+    }
+    .primary-next-btn {
+      border: 1px solid #7fbf9b;
+      background: #bfead0;
+      color: #13452b;
+    }
+    .secondary-btn {
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+    }
+    .primary-next-btn[disabled], .secondary-btn[disabled] {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .entry-subtitle {
+      margin: 0 0 1rem;
+      text-align: center;
+      color: #64748b;
+    }
+    .guide {
+      max-width: 820px;
+      margin: 0 auto 1rem;
+      padding: 0.85rem 1.1rem;
+      background: #f0f9f6;
+      border: 1px solid #b7dfd0;
+      border-radius: 4px;
+      color: #334155;
+      line-height: 1.7;
+    }
+    .guide h2 { margin: 0 0 0.35rem; font-size: 1rem; color: #13452b; }
+    .guide ol, .guide ul { margin: 0.2rem 0 0.4rem; padding-left: 1.4rem; }
+    .guide p { margin: 0.3rem 0; }
+    .guide details { margin-top: 0.35rem; }
+    .guide summary { cursor: pointer; font-weight: 600; color: #13452b; }
+    .guide summary:hover { text-decoration: underline; }
+    .guide code { background: #fff; padding: 0 4px; border-radius: 3px; }
+    .data-groups {
+      display: grid;
+      grid-template-columns: 1fr; /* 一列一格：受試者歷程資料在上、完整對話在下 */
+      gap: 1rem;
+      margin: 0 0 1.25rem;
+    }
+    .data-group {
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 0.75rem 1rem;
+    }
+    .data-group h3 { margin: 0 0 0.4rem; font-size: 1rem; color: #1f2937; }
+    .data-group ul { margin: 0; padding-left: 1.2rem; color: #475569; line-height: 1.7; }
+    .data-group .cnt { float: right; font-variant-numeric: tabular-nums; color: #334155; }
+    .data-group .sub { font-weight: 600; color: #334155; list-style: none; margin-left: -1.2rem; }
+    /* 完整對話：直接列出內容，太長就捲動 */
+    #conv-list {
+      list-style: none;
+      padding: 0;
+      max-height: 420px;
+      overflow-y: auto;
+      line-height: 1.6;
+      font-size: 0.92rem;
+    }
+    #conv-list .conv-line { padding: 3px 4px; border-bottom: 1px solid #f1f5f9; white-space: pre-wrap; }
+    #conv-list .conv-time { color: #94a3b8; margin-right: 6px; font-variant-numeric: tabular-nums; }
+    #conv-list .role-teacher { background: #eff6ff; }
+    #conv-list .role-system { color: #9a3412; background: #fff7ed; }
+    #conv-list .role-unknown { color: #64748b; }
+    .tag { display: inline-block; padding: 0 5px; border-radius: 3px; background: #e0f2f1; color: #00695c; font-size: 0.78rem; font-weight: normal; }
+    .tag.emo-angry    { background: #fee2e2; color: #b91c1c; }
+    .tag.emo-neutral  { background: #e5e7eb; color: #4b5563; }
+    .tag.emo-happy    { background: #fef3c7; color: #b45309; }
+    .tag.emo-sad      { background: #dbeafe; color: #1d4ed8; }
+    .tag.emo-fear     { background: #ede9fe; color: #6d28d9; }
+    .tag.emo-disgust  { background: #dcfce7; color: #15803d; }
+    .tag.emo-surprise,
+    .tag.emo-surprised { background: #ffedd5; color: #c2410c; }
+    .prompt-pick {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 0.5rem;
+    }
+    .prompt-pick label { font-weight: 600; color: #334155; }
+    .prompt-pick select {
+      flex: 1;
+      min-width: 260px;
+      padding: 0.45rem 0.5rem;
+      font-size: 1rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+    }
+    .link-btn {
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      border-radius: 4px;
+      padding: 0.45rem 0.8rem;
+      font-size: 0.95rem;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .prompt-meta { color: #64748b; font-size: 0.9rem; margin: 0 0 0.4rem; min-height: 1.2em; }
+    #prompt-content {
+      width: 100%;
+      min-height: 280px;
+      resize: vertical;
+      box-sizing: border-box;
+      padding: 0.75rem;
+      font-family: inherit;
+      font-size: 0.95rem;
+      line-height: 1.6;
+      color: #1f2937;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+    }
+    .result-box {
+      margin-top: 1.5rem;
+      border-top: 2px solid #e2e8f0;
+      padding-top: 1.25rem;
+    }
+    .result-box h2 { margin: 0 0 0.5rem; font-size: 1.25rem; color: #1f2937; }
+    .result-box[hidden] { display: none; }
+    .result-info {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.2rem 1rem;
+      margin: 0 0 1rem;
+      color: #475569;
+      font-size: 0.92rem;
+    }
+    .result-info dt { font-weight: 600; }
+    .result-info dd { margin: 0; }
+    .result-body {
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 1rem 1.25rem;
+      line-height: 1.75;
+      color: #1f2937;
+      background: #fff;
+    }
+    .result-body.plain { white-space: pre-wrap; }
+    .result-body h1, .result-body h2, .result-body h3 { margin: 1rem 0 0.4rem; font-size: 1.1rem; }
+    .result-body h1:first-child, .result-body h2:first-child, .result-body h3:first-child { margin-top: 0; }
+    .result-body table { border-collapse: collapse; margin: 0.5rem 0; }
+    .result-body th, .result-body td { border: 1px solid #e2e8f0; padding: 4px 8px; }
+    .result-extra { margin-top: 0.75rem; color: #475569; font-size: 0.9rem; }
+    .result-extra summary { cursor: pointer; font-weight: 600; }
+    .result-extra pre {
+      max-height: 360px;
+      overflow: auto;
+      white-space: pre-wrap;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 0.75rem;
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="exp-container">
+    <div class="exp-card">
+      <h1 class="entry-title">AI 分析</h1>
+      <p class="entry-subtitle">選擇分析 prompt，讓 AI 分析這位受試者的歷程資料與完整對話（分析流程的最後一頁）</p>
+      <div class="guide">
+        <h2>與上一步驟的差別</h2>
+        <ul>
+          <li><b>前面幾頁</b>：抓取、整理受試者的資料（歷程資料、麥克風辨識、AI 回應，最後整合成完整對話）。</li>
+          <li><b>這一頁（AI 分析）</b>：資料已準備好，選擇要給 AI 的分析指示（prompt）後按「分析」，AI 會讀取受試者歷程資料與完整對話並產生分析結果。這是分析流程的最後一頁。</li>
+        </ul>
+        <details>
+          <summary>操作說明</summary>
+          <ol>
+          <li>進入本頁時，若這位受試者已分析過，會直接顯示資料庫 <code>analysis_result</code> 中最新一次的分析結果，並自動選回當時使用的 prompt。</li>
+          <li>從下拉選單選擇要使用的分析 prompt，下方會顯示它的完整內容（本頁只能檢視，不能修改）。</li>
+          <li>要新增或修改 prompt，請按「到設定頁新增 / 修改」，在 <code>/setting</code> 的「設定分析prompt」分頁編輯並儲存，再回到本頁按「重新載入清單」。</li>
+          <li>按「分析」（已分析過則為「重新分析」）開始分析，約需數十秒到一兩分鐘；每次分析都會新增一筆結果，舊的保留，本頁顯示最新一次。</li>
+          <li>AI 不會拿到全部原始資料（視線等每幀資料有數萬筆），而是整理過的摘要；實際送出的內容可在結果下方「送給 AI 的資料」展開查看。</li>
+          </ol>
+        </details>
+      </div>
+
+      <div class="data-groups">
+        <div class="data-group">
+          <h3>受試者歷程資料 <span class="cnt" id="hist-total">-</span></h3>
+          <ul id="hist-list"><li>讀取中…</li></ul>
+        </div>
+        <div class="data-group">
+          <h3>完整對話資料 <span class="cnt" id="conv-total">-</span></h3>
+          <ul id="conv-list"><li>讀取中…</li></ul>
+        </div>
+      </div>
+
+      <div class="prompt-pick">
+        <label for="prompt-select">分析 prompt</label>
+        <select id="prompt-select"><option value="">讀取中…</option></select>
+        <button type="button" class="link-btn" id="btn-reload">重新載入清單</button>
+        <a class="link-btn" href="/setting/analysis-prompt" target="_blank">到設定頁新增 / 修改</a>
+      </div>
+      <p class="prompt-meta" id="prompt-meta"></p>
+      <textarea id="prompt-content" readonly placeholder="請先選擇分析 prompt"></textarea>
+      <p class="status" id="status"></p>
+
+      <div class="result-box" id="result-box" hidden>
+        <h2>分析結果</h2>
+        <dl class="result-info">
+          <dt>分析時間</dt><dd id="r-time">-</dd>
+          <dt>使用 prompt</dt><dd id="r-prompt">-</dd>
+          <dt>分析模型</dt><dd id="r-model">-</dd>
+          <dt>使用對話</dt><dd id="r-conv">-</dd>
+        </dl>
+        <div class="result-body" id="r-body"></div>
+        <details class="result-extra">
+          <summary>當時使用的 prompt 全文</summary>
+          <pre id="r-prompt-content"></pre>
+        </details>
+        <details class="result-extra" id="r-input-wrap">
+          <summary>送給 AI 的資料</summary>
+          <p id="r-stats"></p>
+          <pre id="r-input">（展開時載入）</pre>
+        </details>
+      </div>
+    </div>
+
+    <div class="exp-nav-main">
+      <button type="button" id="btn-back" class="secondary-btn">上一步</button>
+      <button type="button" id="btn-run" class="primary-next-btn" disabled>分析</button>
+      <button type="button" id="btn-home" class="secondary-btn">分析其他受試者</button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+  <script src="/setting/js/analysisStore.js"></script>
+  <script>
+    const STORE_KEY = 'analysis_prompt';
+    const LAST_PROMPT_KEY = 'analysisLastPromptId'; // 記住上次選的 prompt（只存在本機瀏覽器）
+    let uid = '';
+    let prompts = [];
+    let latestResult = null; // analysis_result 最新一筆（不含資料包全文）
+    let busy = false;
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function fmtDate(d) {
+      return d ? new Date(d).toLocaleString('zh-TW', { hour12: false }) : '-';
+    }
+
+    function setStatus(text, kind) {
+      const el = document.getElementById('status');
+      el.className = 'status' + (kind ? ' ' + kind : '');
+      el.textContent = text;
+    }
+
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+
+    /** 左：受試者歷程資料筆數（第 2 頁抓取時的暫存）；右：完整對話（第 5 頁的暫存） */
+    function renderDataSummary() {
+      const meta = AnalysisStore.getMeta();
+      const histList = document.getElementById('hist-list');
+      if (meta && Array.isArray(meta.collections)) {
+        const groups = {};
+        meta.collections.forEach(c => { (groups[c.origin] = groups[c.origin] || []).push(c); });
+        const total = meta.collections.reduce((s, c) => s + (c.count || 0), 0);
+        document.getElementById('hist-total').textContent = total + ' 筆';
+        histList.innerHTML = Object.entries(groups).map(([origin, cs]) =>
+          `<li class="sub">${esc(origin === 'VRCLASS' ? 'VRCLASS（Unity 上傳）' : '網頁（Web server 產生）')}</li>` +
+          cs.map(c => `<li>${esc(c.label)}${c.label !== c.key ? ` <span style="color:#94a3b8">${esc(c.key)}</span>` : ''}<span class="cnt">${c.count} 筆</span></li>`).join('')
+        ).join('');
+      } else {
+        histList.innerHTML = '<li>尚未抓取，請回到「受試者資料」頁按「重新抓取」</li>';
+      }
+
+      const conv = AnalysisStore.peek('full_conversation');
+      const convList = document.getElementById('conv-list');
+      if (Array.isArray(conv) && conv.length) {
+        document.getElementById('conv-total').textContent = conv.length + ' 句';
+        // 直接列出完整對話內容（與「完整對話」頁相同順序）
+        convList.innerHTML = conv.map(r => {
+          const t = r.time ? new Date(r.time).toLocaleTimeString('zh-TW', { hour12: false }) : '';
+          const emo = r.emotion ? ` <span class="tag emo-${esc(r.emotion)}">${esc(r.emotion)}</span>` : '';
+          return `<li class="conv-line role-${esc(r.role)}"><span class="conv-time">${r.timeEstimated ? '≈' : ''}${esc(t)}</span>`
+            + `<b>${esc(r.speaker)}</b>${emo}：${esc(r.text)}</li>`;
+        }).join('');
+      } else {
+        convList.innerHTML = '<li>尚未整合，請回到「完整對話」頁</li>';
+      }
+    }
+
+    function selectPrompt(id) {
+      const p = prompts.find(x => x._id === id);
+      document.getElementById('prompt-content').value = p ? p.content : '';
+      document.getElementById('prompt-meta').textContent = p
+        ? (p.description ? p.description + '　·　' : '') + '最後修改 ' + fmtDate(p.updatedAt) + '　·　' + p.content.length + ' 字'
+        : '';
+      updateRunButton();
+      if (p) {
+        lsSet(LAST_PROMPT_KEY, p._id);
+        // 存一份快照給下一步（分析頁）用
+        AnalysisStore.put(STORE_KEY, { id: p._id, name: p.name, description: p.description || '', content: p.content, updatedAt: p.updatedAt });
+      }
+    }
+
+    function updateRunButton() {
+      const btn = document.getElementById('btn-run');
+      const id = document.getElementById('prompt-select').value;
+      btn.textContent = latestResult ? '重新分析' : '分析';
+      btn.disabled = busy || !id || !prompts.some(p => p._id === id);
+      if (!busy && latestResult && id && id !== latestResult.promptId) {
+        setStatus(`目前顯示的結果是用「${latestResult.promptName}」分析的；要改用選取的 prompt，請按「重新分析」`, 'error');
+      }
+    }
+
+    /** Markdown → HTML（CDN 載不到時退回純文字） */
+    function renderMarkdown(el, md) {
+      if (window.marked && window.DOMPurify) {
+        el.classList.remove('plain');
+        el.innerHTML = DOMPurify.sanitize(marked.parse(md || ''));
+      } else {
+        el.classList.add('plain');
+        el.textContent = md || '';
+      }
+    }
+
+    const STAT_LABELS = {
+      full_conversation: '完整對話（句）', eventdatas: 'VR 事件作答', event_lookingdatas: '視線事件（摘要）',
+      lookingdatas: 'lookingdatas（略）', lookingrangedatas: '注視範圍（摘要）', animedatas: '學生動畫（摘要）',
+      survey_final_answer: '問卷', web_event: '網頁操作', process: '影片複盤操作', video_review_interview: '影片複盤訪談'
+    };
+
+    function showResult(r) {
+      latestResult = r || null;
+      const box = document.getElementById('result-box');
+      if (!r) {
+        box.hidden = true;
+        return;
+      }
+      box.hidden = false;
+      document.getElementById('r-time').textContent = fmtDate(r.analyzedAt) + '（最新一次，批次 ' + r.runId + '）';
+      document.getElementById('r-prompt').textContent = r.promptName || '-';
+      document.getElementById('r-model').textContent = r.model ? 'OpenAI ' + r.model : '-';
+      document.getElementById('r-conv').textContent = 'full_conversation 批次 ' + (r.conversationRunId || '-');
+      document.getElementById('r-prompt-content').textContent = r.promptContent || '';
+      renderMarkdown(document.getElementById('r-body'), r.resultText);
+      const st = r.inputStats || {};
+      document.getElementById('r-stats').textContent = Object.keys(STAT_LABELS)
+        .filter(k => st[k] != null).map(k => `${STAT_LABELS[k]} ${st[k]}`).join('、') + (st.chars ? `；共 ${st.chars} 字` : '');
+      const pre = document.getElementById('r-input');
+      pre.textContent = '（展開時載入）';
+      pre.dataset.loaded = '';
+      AnalysisStore.put('analysis_result', r);
+    }
+
+    async function loadLatestResult() {
+      try {
+        const r = await fetch('/api/analysis/result/' + encodeURIComponent(uid));
+        const d = await r.json();
+        if (!d.success) throw new Error(d.message || ('HTTP ' + r.status));
+        showResult(d.data);
+        if (d.inProgress) setStatus('這位受試者目前正在分析中（可能在其他分頁），完成後請重新整理本頁', 'working');
+      } catch (e) {
+        setStatus('讀取先前的分析結果失敗：' + e.message, 'error');
+      }
+    }
+
+    async function runAnalysis() {
+      const id = document.getElementById('prompt-select').value;
+      if (!id) return;
+      if (latestResult && !confirm('重新分析會呼叫 AI 產生新的分析結果並存入 analysis_result（舊的結果保留，本頁改顯示最新一次），會產生 OpenAI 費用。確定要重新分析？')) return;
+      busy = true;
+      updateRunButton();
+      setStatus('AI 分析中，約需數十秒到一兩分鐘，請勿關閉此頁…', 'working');
+      try {
+        const r = await fetch('/api/analysis/result/' + encodeURIComponent(uid), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ promptId: id })
+        });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.message || ('HTTP ' + r.status));
+        showResult(d.data);
+        setStatus(`分析完成，已存入 analysis_result（這位受試者共分析過 ${d.runCount} 次，舊的結果保留）`);
+        document.getElementById('result-box').scrollIntoView({ behavior: 'smooth' });
+      } catch (e) {
+        setStatus('分析失敗：' + e.message, 'error');
+      } finally {
+        busy = false;
+        updateRunButton();
+      }
+    }
+
+    async function loadPrompts() {
+      const sel = document.getElementById('prompt-select');
+      // 優先選回：目前選的 → 最新分析結果用的 → 這個分頁上次選的 → 本機瀏覽器上次選的
+      const keep = sel.value || (latestResult && latestResult.promptId) || (AnalysisStore.peek(STORE_KEY) || {}).id || lsGet(LAST_PROMPT_KEY) || '';
+      try {
+        const r = await fetch('/api/analysis-prompts');
+        const d = await r.json();
+        if (!d.success) throw new Error(d.message || ('HTTP ' + r.status));
+        prompts = d.data || [];
+        if (!prompts.length) {
+          sel.innerHTML = '<option value="">（尚未建立任何分析 prompt）</option>';
+          selectPrompt('');
+          setStatus('目前沒有分析 prompt，請按「到設定頁新增 / 修改」建立後，再按「重新載入清單」', 'error');
+          return;
+        }
+        sel.innerHTML = '<option value="">— 請選擇 —</option>' + prompts.map(p =>
+          `<option value="${p._id}">${esc(p.name)}（${esc(fmtDate(p.updatedAt))}）</option>`
+        ).join('');
+        const id = prompts.some(p => p._id === keep) ? keep : '';
+        sel.value = id;
+        selectPrompt(id);
+        if (latestResult) {
+          setStatus(`已載入資料庫 analysis_result 中最新一次的分析結果（${fmtDate(latestResult.analyzedAt)}）`);
+          updateRunButton();
+        } else {
+          setStatus(`共 ${prompts.length} 個分析 prompt，這位受試者尚未分析過` + (id ? '，選好後按「分析」' : '，請先選擇 prompt'));
+        }
+      } catch (e) {
+        setStatus('讀取分析 prompt 清單失敗：' + e.message, 'error');
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      uid = AnalysisStore.getSubjectId();
+      if (!uid) {
+        window.location.replace('/analysis');
+        return;
+      }
+      renderDataSummary();
+
+      document.getElementById('prompt-select').addEventListener('change', (e) => selectPrompt(e.target.value));
+      document.getElementById('btn-reload').addEventListener('click', loadPrompts);
+      document.getElementById('btn-back').addEventListener('click', () => {
+        window.location.href = '/analysis/conversation';
+      });
+      document.getElementById('btn-run').addEventListener('click', runAnalysis);
+      document.getElementById('btn-home').addEventListener('click', () => {
+        window.location.href = '/analysis';
+      });
+      document.getElementById('r-input-wrap').addEventListener('toggle', async (e) => {
+        const pre = document.getElementById('r-input');
+        if (!e.target.open || pre.dataset.loaded || !latestResult) return;
+        try {
+          const r = await fetch('/api/analysis/result/' + encodeURIComponent(uid) + '?full=1');
+          const d = await r.json();
+          pre.textContent = (d.data && d.data.runId === latestResult.runId) ? d.data.inputText : '（找不到這次分析的資料）';
+          pre.dataset.loaded = '1';
+        } catch (err) {
+          pre.textContent = '載入失敗：' + err.message;
+        }
+      });
+
+      await loadLatestResult();
+      loadPrompts();
+    });
+  </script>
+</body>
+</html>

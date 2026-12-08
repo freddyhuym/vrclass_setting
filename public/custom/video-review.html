@@ -17,6 +17,42 @@
     .vr-visualization { width: 100%; background: #cbd5e1; }
     .vr-video-wrapper { width: 100%; display: flex; justify-content: center; margin-top: 0.75rem; }
     .vr-video-wrapper video { width: 100%; max-width: 854px; background: #000; }
+    .vr-interview {
+      max-width: 854px; margin: 1rem auto 0; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 1rem 1.1rem;
+    }
+    /* 訪談區塊外觀跟 gptrealtime/live-transcript.html 一致 */
+    .rt-h1 { font-size: 1.05rem; margin: 0 0 0.5rem; color: var(--muted); }
+    .rt-meta { color: var(--muted); font-size: 0.88rem; margin: 0 0 0.75rem; line-height: 1.5; }
+    .rt-tag { font-size: 0.95rem; margin: 0 0 0.75rem; }
+    .rt-tag b { color: var(--accent, #2563eb); }
+    .rt-tag .empty { color: var(--muted); }
+    .rt-status-bar { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    .rt-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--muted); flex: none; }
+    .rt-dot.connecting { background: #d97706; animation: rt-pulse 1s ease-in-out infinite; }
+    .rt-dot.recording { background: var(--success); animation: rt-pulse 1s ease-in-out infinite; }
+    .rt-dot.error { background: var(--danger); }
+    @keyframes rt-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .rt-status-text { font-size: 0.92rem; }
+    .rt-count { font-size: 0.82rem; color: var(--muted); margin-left: auto; }
+    .rt-btns { margin-bottom: 1rem; display: flex; gap: 0.6rem; }
+    #rt-start { background: var(--accent); color: #fff; border: none; }
+    #rt-stop { background: var(--danger); color: #fff; border: none; }
+    .rt-btns button[disabled] { opacity: 0.45; cursor: not-allowed; }
+    .rt-err { color: var(--danger); font-size: 0.9rem; margin-bottom: 1rem; white-space: pre-wrap; }
+    .rt-err[hidden] { display: none !important; }
+    .rt-panel {
+      background: #fff; border: 1px solid var(--border); border-radius: 10px;
+      padding: 1rem 1.1rem; min-height: 10rem; max-height: 26rem; overflow-y: auto;
+    }
+    .rt-line { padding: 0.35rem 0; line-height: 1.6; border-bottom: 1px dashed var(--border); }
+    .rt-line:last-child { border-bottom: none; }
+    .rt-line-time { color: var(--muted); font-size: 0.76rem; margin-right: 0.5rem; }
+    .rt-line-tag { color: var(--accent, #2563eb); font-size: 0.8rem; margin-right: 0.5rem; }
+    .rt-empty { color: var(--muted); font-size: 0.9rem; }
+    .rt-empty[hidden] { display: none !important; }
+    .rt-partial { color: var(--muted); font-style: italic; padding: 0.35rem 0; }
+    .rt-partial[hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -33,6 +69,29 @@
         <audio id="vr-audio-computer" style="display:none;"></audio>
         <audio id="vr-audio-mic" style="display:none;"></audio>
       </div>
+      <section class="vr-interview">
+        <h1 class="rt-h1">訪談 — 即時語音辨識<span id="rt-uid"></span></h1>
+        <div class="rt-meta">先點上方時間軸的標籤再按「開始錄音辨識」，這段錄音的每一句都會記上該標籤；沒點標籤就留空。逐句辨識完成即自動存檔。</div>
+        <div class="rt-tag">目前標籤：<span id="rt-tag"><span class="empty">（未選擇標籤）</span></span></div>
+
+        <div class="rt-status-bar">
+          <span class="rt-dot" id="rt-dot"></span>
+          <span class="rt-status-text" id="rt-status-text">尚未開始</span>
+          <span class="rt-count" id="rt-count"></span>
+        </div>
+
+        <div class="rt-btns">
+          <button type="button" id="rt-start">開始錄音辨識</button>
+          <button type="button" id="rt-stop" disabled>停止</button>
+        </div>
+
+        <div id="rt-err" class="rt-err" hidden></div>
+
+        <div class="rt-panel" id="rt-panel">
+          <div class="rt-empty" id="rt-empty">尚無逐字稿。按「開始錄音辨識」後，講話內容會即時顯示在這裡。</div>
+          <div class="rt-partial" id="rt-partial" hidden></div>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -134,6 +193,13 @@
 
       var BASE_TIME = new Date('2023-01-01T00:00:00');
 
+      /** 標籤時間顯示成 分:秒（例如 1:05），區分同名標籤 */
+      function formatTagTime(sec) {
+        sec = Math.max(0, Math.floor(Number(sec) || 0));
+        var s = sec % 60;
+        return Math.floor(sec / 60) + ':' + (s < 10 ? '0' : '') + s;
+      }
+
       function syncAudioTracksToVideo() {
         var t = video.currentTime;
         audioTracks.forEach(function (audio, i) {
@@ -159,7 +225,9 @@
           var data = records.map(function (record, index) {
             return {
               id: index + 1,
-              content: record.content,
+              // 同名標籤（例如好幾個「覺察正確」）靠後面的時間區分；tagName 保留原名，存進後台用
+              content: record.content + ' ' + formatTagTime(record.mission_time_sec),
+              tagName: record.content,
               start: new Date(BASE_TIME.getTime() + record.mission_time_sec * 1000)
             };
           });
@@ -182,10 +250,15 @@
           // 點擊上方時間軸標籤：只記錄標籤名稱與標籤在影片軸上的時間點，不記錄影片拉動；影片與 WAV 同步跳轉
           timeline.on('select', function (properties) {
             var itemId = properties.items[0];
-            if (itemId == null) return;
+            // 點時間軸空白處 = 取消選取，訪談的「目前標籤」也跟著清掉
+            if (itemId == null) {
+              setSelectedTag(null);
+              return;
+            }
             var item = data.filter(function (d) { return d.id === itemId; })[0];
-            var tagName = (item && item.content) || '';
+            var tagName = (item && item.tagName) || '';
             var timeSec = item ? (item.start.getTime() - BASE_TIME.getTime()) / 1000 : 0;
+            setSelectedTag(tagName ? { name: tagName, timeSec: timeSec } : null);
             logAction('timeline_tag_click', {
               description: '點擊上方時間軸標籤',
               tagName: tagName,
@@ -305,6 +378,250 @@
         var desc = e.deltaY < 0 ? '影片區域滾輪（縮小方向）' : '影片區域滾輪（放大方向）';
         logAction('video_wheel', { description: desc, deltaY: e.deltaY });
       }, { passive: true });
+
+      // ===== 影片下方「訪談」：即時語音辨識（同 gptrealtime/live-transcript.html，瀏覽器 WebRTC 直連 OpenAI），
+      // 按下開始錄音那一刻鎖定上方時間軸選取的標籤，這段錄音每辨識完一句就連同標籤存進 VideoReviewInterview =====
+      var elRtUid = document.getElementById('rt-uid');
+      var elRtTag = document.getElementById('rt-tag');
+      var elDot = document.getElementById('rt-dot');
+      var elStatusText = document.getElementById('rt-status-text');
+      var elCount = document.getElementById('rt-count');
+      var btnStart = document.getElementById('rt-start');
+      var btnStop = document.getElementById('rt-stop');
+      var elRtErr = document.getElementById('rt-err');
+      var elPanel = document.getElementById('rt-panel');
+      var elEmpty = document.getElementById('rt-empty');
+      var elPartial = document.getElementById('rt-partial');
+
+      /** 上方時間軸目前選取的標籤 {name, timeSec}，沒選 = null */
+      var selectedTag = null;
+      /** 這段錄音開始那一刻鎖定的資訊（錄音中途再點別的標籤不影響這一段） */
+      var ivSession = null;
+      var pc = null;
+      var micStream = null;
+      var dataChannel = null;
+      var savedCount = 0;
+      var saveFailCount = 0;
+      var partialByItem = {}; // item_id -> 目前累積的部分文字
+
+      function uuid() {
+        if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+        return 'iv-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+      }
+      function escHtml(s) {
+        return String(s).replace(/[&<>"]/g, function (c) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+        });
+      }
+      function tagLabelHtml(tag) {
+        return tag ? '<b>' + escHtml(tag.name) + ' ' + formatTagTime(tag.timeSec) + '</b>' : '<span class="empty">（未選擇標籤）</span>';
+      }
+      function setSelectedTag(tag) {
+        selectedTag = tag;
+        // 錄音中顯示的是這段錄音鎖定的標籤，不跟著換
+        if (!ivSession) elRtTag.innerHTML = tagLabelHtml(tag);
+      }
+      function setStatus(kind, text) {
+        elDot.className = 'rt-dot' + (kind ? ' ' + kind : '');
+        elStatusText.textContent = text;
+      }
+      function showRtErr(text) {
+        elRtErr.hidden = !text;
+        elRtErr.textContent = text || '';
+        scheduleSendHeight();
+      }
+      function updateCount() {
+        var parts = [savedCount + ' 句已存檔'];
+        if (saveFailCount > 0) parts.push(saveFailCount + ' 句存檔失敗');
+        elCount.textContent = parts.join('，');
+      }
+      function appendFinalLine(text, tagName, tagTimeSec, when) {
+        elEmpty.hidden = true;
+        var row = document.createElement('div');
+        row.className = 'rt-line';
+        var t = document.createElement('span');
+        t.className = 'rt-line-time';
+        t.textContent = (when || new Date()).toLocaleTimeString('zh-TW', { hour12: false });
+        row.appendChild(t);
+        var tg = document.createElement('span');
+        tg.className = 'rt-line-tag';
+        tg.textContent = '[' + (tagName ? tagName + (tagTimeSec != null ? ' ' + formatTagTime(tagTimeSec) : '') : '無標籤') + ']';
+        row.appendChild(tg);
+        row.appendChild(document.createTextNode(text));
+        elPanel.insertBefore(row, elPartial);
+        elPanel.scrollTop = elPanel.scrollHeight;
+      }
+      function updatePartial(text) {
+        elPartial.hidden = !text;
+        elPartial.textContent = text ? '（辨識中）' + text : '';
+        if (text) elPanel.scrollTop = elPanel.scrollHeight;
+      }
+
+      function saveSegment(text, session) {
+        session.seq += 1;
+        var body = {
+          sessionId: session.id,
+          seq: session.seq,
+          text: text,
+          tagName: session.tag ? session.tag.name : '',
+          tagTimeOnVideoSec: session.tag ? session.tag.timeSec : null,
+          videoTimeSec: session.videoTimeSec,
+          recordStartedAt: session.startedAt.toISOString()
+        };
+        fetch('/api/vr-classroom/review-interview/' + encodeURIComponent(uid), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+          .then(function (o) {
+            if (o.ok && o.d && o.d.success) {
+              savedCount += 1;
+            } else {
+              saveFailCount += 1;
+              console.error('[VideoReview] 訪談逐字稿存檔失敗', o.d);
+            }
+            updateCount();
+          })
+          .catch(function (e) {
+            saveFailCount += 1;
+            updateCount();
+            console.error('[VideoReview] 訪談逐字稿存檔失敗', e);
+          });
+      }
+
+      function handleRealtimeEvent(evt) {
+        if (!evt || !evt.type) return;
+        if (evt.type === 'conversation.item.input_audio_transcription.delta') {
+          var id = evt.item_id || 'default';
+          partialByItem[id] = (partialByItem[id] || '') + (evt.delta || '');
+          updatePartial(partialByItem[id]);
+          return;
+        }
+        if (evt.type === 'conversation.item.input_audio_transcription.completed') {
+          delete partialByItem[evt.item_id || 'default'];
+          updatePartial('');
+          var text = (evt.transcript || '').trim();
+          if (text && ivSession) {
+            appendFinalLine(text, ivSession.tag && ivSession.tag.name, ivSession.tag && ivSession.tag.timeSec);
+            saveSegment(text, ivSession);
+          }
+          return;
+        }
+        if (evt.type === 'error') {
+          showRtErr('即時辨識發生錯誤：' + ((evt.error && evt.error.message) || JSON.stringify(evt)));
+        }
+      }
+
+      function cleanupConnection() {
+        if (dataChannel) {
+          try { dataChannel.close(); } catch (e) {}
+          dataChannel = null;
+        }
+        if (pc) {
+          try { pc.close(); } catch (e) {}
+          pc = null;
+        }
+        if (micStream) {
+          micStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+          micStream = null;
+        }
+        partialByItem = {};
+        updatePartial('');
+      }
+
+      async function startInterview() {
+        showRtErr('');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showRtErr('此瀏覽器不支援麥克風錄音（getUserMedia）。');
+          return;
+        }
+        btnStart.disabled = true;
+        setStatus('connecting', '連線中…');
+        ivSession = { id: uuid(), seq: 0, tag: selectedTag, videoTimeSec: video.currentTime, startedAt: new Date() };
+        elRtTag.innerHTML = tagLabelHtml(ivSession.tag);
+        logAction('interview_record_start', {
+          description: '開始訪談錄音',
+          tagName: ivSession.tag ? ivSession.tag.name : null,
+          currentTime: ivSession.videoTimeSec
+        });
+
+        try {
+          var tokRes = await fetch('/api/realtime-transcribe/token', { method: 'POST' });
+          var tokData = await tokRes.json();
+          if (!tokRes.ok || !tokData.success || !tokData.value) {
+            throw new Error((tokData && tokData.message) || '取得短效金鑰失敗');
+          }
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          pc = new RTCPeerConnection();
+          micStream.getTracks().forEach(function (track) { pc.addTrack(track, micStream); });
+
+          dataChannel = pc.createDataChannel('oai-events');
+          dataChannel.addEventListener('message', function (e) {
+            try {
+              handleRealtimeEvent(JSON.parse(e.data));
+            } catch (err) {
+              console.error('解析即時辨識事件失敗', err, e.data);
+            }
+          });
+          dataChannel.addEventListener('open', function () {
+            setStatus('recording', '辨識中…');
+            btnStop.disabled = false;
+          });
+
+          var offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          var sdpRes = await fetch('https://api.openai.com/v1/realtime/calls', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + tokData.value, 'Content-Type': 'application/sdp' },
+            body: offer.sdp
+          });
+          if (!sdpRes.ok) {
+            var errText = await sdpRes.text().catch(function () { return ''; });
+            throw new Error('與 OpenAI 建立連線失敗（HTTP ' + sdpRes.status + '）' + (errText ? '：' + errText.slice(0, 300) : ''));
+          }
+          await pc.setRemoteDescription({ type: 'answer', sdp: await sdpRes.text() });
+        } catch (e) {
+          showRtErr('開始失敗：' + (e && e.message ? e.message : e));
+          setStatus('error', '發生錯誤');
+          cleanupConnection();
+          ivSession = null;
+          elRtTag.innerHTML = tagLabelHtml(selectedTag);
+          btnStart.disabled = false;
+          btnStop.disabled = true;
+        }
+      }
+
+      function stopInterview() {
+        btnStop.disabled = true;
+        logAction('interview_record_stop', {
+          description: '停止訪談錄音',
+          tagName: ivSession && ivSession.tag ? ivSession.tag.name : null
+        });
+        cleanupConnection();
+        ivSession = null;
+        elRtTag.innerHTML = tagLabelHtml(selectedTag);
+        setStatus('', '已停止（可再按「開始」繼續錄）');
+        btnStart.disabled = false;
+      }
+
+      btnStart.addEventListener('click', startInterview);
+      btnStop.addEventListener('click', stopInterview);
+      window.addEventListener('pagehide', cleanupConnection);
+
+      elRtUid.textContent = '（受試者編號：' + uid + '）';
+      updateCount();
+      // 讀回這個 uid 之前已存的訪談逐句
+      fetch('/api/vr-classroom/review-interview/' + encodeURIComponent(uid))
+        .then(function (r) { return r.json(); })
+        .then(function (result) {
+          var rows = (result && result.data) || [];
+          rows.forEach(function (row) { appendFinalLine(row.text, row.tagName, row.tagTimeOnVideoSec, new Date(row.createdAt)); });
+          savedCount = rows.length;
+          updateCount();
+          scheduleSendHeight();
+        })
+        .catch(function (e) { console.warn('[VideoReview] 訪談紀錄載入失敗:', e); });
 
       lastKnownCurrentTime = video.currentTime;
       scheduleSendHeight();

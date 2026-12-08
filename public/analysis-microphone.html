@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>分析流程 - 麥克風語音辨識</title>
+  <link rel="stylesheet" href="/setting/styles.css">
+  <style>
+    .exp-container {
+      width: 1110px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 2.25rem 1.25rem 3rem;
+    }
+    .exp-card {
+      background: #ffffff;
+      border-radius: 3px;
+      border: 1px solid #d7dfdc;
+      padding: 1.75rem;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+    }
+    .entry-title {
+      margin: 0 0 0.35rem;
+      font-size: 1.8rem;
+      color: #1f2937;
+      text-align: center;
+    }
+    .info {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.3rem 1rem;
+      margin: 1rem auto 1.25rem;
+      max-width: 640px;
+      color: #334155;
+    }
+    .info dt { font-weight: 600; }
+    .info dd { margin: 0; }
+    .status {
+      text-align: center;
+      color: #475569;
+      margin: 0 0 1rem;
+    }
+    .status.error { color: #b91c1c; }
+    .status.working::before {
+      content: '';
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      margin-right: 8px;
+      vertical-align: -2px;
+      border: 2px solid #94a3b8;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .table-wrap {
+      max-height: 560px;
+      overflow: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+    }
+    .table-wrap[hidden] { display: none; }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 0.95rem;
+    }
+    th, td {
+      border-bottom: 1px solid #f1f5f9;
+      padding: 6px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+      white-space: nowrap;
+    }
+    td.num, td.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .exp-nav-main {
+      margin-top: 1rem;
+      text-align: center;
+    }
+    .primary-next-btn, .secondary-btn {
+      border-radius: 4px;
+      min-width: 120px;
+      padding: 0.55rem 1.1rem;
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 0 0.25rem;
+    }
+    .primary-next-btn {
+      border: 1px solid #7fbf9b;
+      background: #bfead0;
+      color: #13452b;
+    }
+    .secondary-btn {
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+    }
+    .primary-next-btn[disabled], .secondary-btn[disabled] {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div class="exp-container">
+    <div class="exp-card">
+      <h1 class="entry-title">受試者麥克風語音辨識</h1>
+      <dl class="info">
+        <dt>受試者編號</dt><dd id="info-uid">-</dd>
+        <dt>音檔</dt><dd id="info-file">-</dd>
+        <dt>檔案產生時間</dt><dd id="info-created">-</dd>
+        <dt>語音辨識模型</dt><dd id="info-model">-</dd>
+        <dt>辨識時間</dt><dd id="info-recognized">-</dd>
+      </dl>
+      <p class="status" id="status">讀取中…</p>
+      <div class="table-wrap" id="table-wrap" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>受試者編號</th>
+              <th>開始時間</th>
+              <th>結束時間</th>
+              <th>辨識文字</th>
+              <th>檔案產生時間</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="exp-nav-main">
+      <button type="button" id="btn-back" class="secondary-btn">上一步</button>
+      <button type="button" id="btn-redo" class="secondary-btn" disabled>重新辨識</button>
+      <button type="button" id="btn-next" class="primary-next-btn" disabled>下一步</button>
+    </div>
+  </div>
+
+  <script src="/setting/js/analysisStore.js"></script>
+  <script>
+    const STORE_KEY = 'microphone_voice';
+    let uid = '';
+    let busy = false;
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /** 秒數 → mm:ss.s（超過一小時顯示 h:mm:ss.s） */
+    function fmtSec(sec) {
+      const n = Number(sec) || 0;
+      const h = Math.floor(n / 3600);
+      const m = Math.floor((n % 3600) / 60);
+      const s = (n % 60).toFixed(1).padStart(4, '0');
+      return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + s;
+    }
+
+    function fmtDate(d) {
+      return d ? new Date(d).toLocaleString('zh-TW', { hour12: false }) : '-';
+    }
+
+    function setStatus(text, kind) {
+      const el = document.getElementById('status');
+      el.className = 'status' + (kind ? ' ' + kind : '');
+      el.textContent = text;
+    }
+
+    function setButtons() {
+      const hasRows = document.getElementById('rows').children.length > 0;
+      document.getElementById('btn-next').disabled = busy || !hasRows;
+      document.getElementById('btn-redo').disabled = busy;
+    }
+
+    function renderRows(rows) {
+      document.getElementById('rows').innerHTML = rows.map((r, i) => `
+        <tr>
+          <td class="num">${i + 1}</td>
+          <td>${esc(r.uid)}</td>
+          <td class="time">${fmtSec(r.startSec)}</td>
+          <td class="time">${fmtSec(r.endSec)}</td>
+          <td>${esc(r.text)}</td>
+          <td class="time">${esc(fmtDate(r.fileCreatedAt))}</td>
+        </tr>`).join('');
+      document.getElementById('table-wrap').hidden = !rows.length;
+    }
+
+    function showResult(d) {
+      const rows = Array.isArray(d.data) ? d.data : [];
+      if (d.sttModel) document.getElementById('info-model').textContent = d.sttModel;
+      document.getElementById('info-recognized').textContent =
+        d.recognizedAt ? fmtDate(d.recognizedAt) + '（最新一次，批次 ' + d.runId + '）' : '-';
+      renderRows(rows);
+      AnalysisStore.put(STORE_KEY, rows);
+      if (rows.length) {
+        setStatus(`辨識完成，共 ${rows.length} 句${d.cached ? '（讀取資料庫 microphone_voice 最新一次的辨識結果）' : '，已新增一個批次存入 microphone_voice（舊的辨識結果保留）'}`);
+      } else {
+        setStatus('辨識完成，但沒有辨識出任何語句（音檔可能沒有人說話）', 'error');
+      }
+    }
+
+    async function runRecognition(force) {
+      busy = true;
+      setButtons();
+      setStatus('語音辨識中，音檔較長時可能需要數分鐘，請勿關閉此頁…', 'working');
+      try {
+        const r = await fetch('/api/analysis/microphone-voice/' + encodeURIComponent(uid) + (force ? '?force=1' : ''), { method: 'POST' });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.message || ('HTTP ' + r.status));
+        showResult(d);
+      } catch (e) {
+        setStatus('語音辨識失敗：' + e.message, 'error');
+      } finally {
+        busy = false;
+        setButtons();
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      uid = AnalysisStore.getSubjectId();
+      if (!uid) {
+        window.location.replace('/analysis');
+        return;
+      }
+      document.getElementById('info-uid').textContent = uid;
+
+      document.getElementById('btn-back').addEventListener('click', () => {
+        window.location.href = '/analysis/data';
+      });
+      document.getElementById('btn-redo').addEventListener('click', () => {
+        if (!confirm('重新辨識會在 microphone_voice 新增一個批次（舊的辨識結果保留，之後頁面以最新一次為準），並重新產生 Azure 語音辨識費用。確定要重新辨識？')) return;
+        runRecognition(true);
+      });
+      document.getElementById('btn-next').addEventListener('click', () => {
+        window.location.href = '/analysis/ai-response';
+      });
+
+      // 先查音檔資訊與模型名稱
+      try {
+        const r = await fetch('/api/analysis/microphone-voice/' + encodeURIComponent(uid));
+        const d = await r.json();
+        if (!d.success) throw new Error(d.message || ('HTTP ' + r.status));
+        document.getElementById('info-model').textContent = d.sttModel;
+        document.getElementById('info-file').textContent = 'video/' + d.file.fileName + (d.file.exists ? '' : '（找不到檔案）');
+        document.getElementById('info-created').textContent = fmtDate(d.file.fileCreatedAt);
+        if (!d.file.exists && !d.data.length) {
+          setStatus('找不到這位受試者的麥克風音檔 video/' + d.file.fileName + '，無法辨識', 'error');
+          setButtons();
+          return;
+        }
+      } catch (e) {
+        setStatus('讀取音檔資訊失敗：' + e.message, 'error');
+        setButtons();
+        return;
+      }
+
+      // 已經辨識過就直接讀資料庫，沒有才送去辨識（後端會判斷）
+      await runRecognition(false);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>分析流程 - 受試者資料</title>
+  <link rel="stylesheet" href="/setting/styles.css">
+  <style>
+    .exp-container {
+      width: 1110px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 2.25rem 1.25rem 3rem;
+    }
+    .exp-card {
+      background: #ffffff;
+      border-radius: 3px;
+      border: 1px solid #d7dfdc;
+      padding: 1.75rem;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+    }
+    .entry-title {
+      margin: 0 0 0.35rem;
+      font-size: 1.8rem;
+      color: #1f2937;
+      text-align: center;
+    }
+    .status {
+      text-align: center;
+      color: #475569;
+      margin: 0 0 1.25rem;
+    }
+    .status.error { color: #b91c1c; }
+    .origin-title {
+      margin: 1.25rem 0 0.5rem;
+      font-size: 1rem;
+      color: #334155;
+    }
+    .origin-title:first-child { margin-top: 0; }
+    .coll {
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      margin-bottom: 0.5rem;
+    }
+    .coll > summary {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.6rem 0.9rem;
+      cursor: pointer;
+      font-weight: 600;
+      color: #1f2937;
+    }
+    .coll.empty > summary {
+      color: #94a3b8;
+      font-weight: 400;
+      cursor: default;
+    }
+    .coll-key {
+      font-family: Consolas, monospace;
+      font-size: 0.85rem;
+      color: #64748b;
+      font-weight: 400;
+      margin-left: 0.5rem;
+    }
+    .coll-count { white-space: nowrap; }
+    .coll-body {
+      max-height: 420px;
+      overflow: auto;
+      border-top: 1px solid #e2e8f0;
+    }
+    .coll-body table {
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      width: max-content;
+      min-width: 100%;
+    }
+    .coll-body th, .coll-body td {
+      border-bottom: 1px solid #f1f5f9;
+      padding: 4px 8px;
+      text-align: left;
+      vertical-align: top;
+      max-width: 360px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .coll-body th {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+    }
+    .coll-note {
+      padding: 0.4rem 0.9rem;
+      font-size: 0.85rem;
+      color: #92400e;
+    }
+    .exp-nav-main {
+      margin-top: 1rem;
+      text-align: center;
+    }
+    .primary-next-btn, .secondary-btn {
+      border-radius: 4px;
+      min-width: 120px;
+      padding: 0.55rem 1.1rem;
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 0 0.25rem;
+    }
+    .primary-next-btn {
+      border: 1px solid #7fbf9b;
+      background: #bfead0;
+      color: #13452b;
+    }
+    .secondary-btn {
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+    }
+    .primary-next-btn[disabled] {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div class="exp-container">
+    <div class="exp-card">
+      <h1 class="entry-title">受試者資料</h1>
+      <p class="status" id="status">讀取中…</p>
+      <div id="collections"></div>
+    </div>
+
+    <div class="exp-nav-main">
+      <button type="button" id="btn-back" class="secondary-btn">重新輸入編號</button>
+      <button type="button" id="btn-reload" class="secondary-btn">重新抓取</button>
+      <button type="button" id="btn-next" class="primary-next-btn" disabled>下一步</button>
+    </div>
+  </div>
+
+  <script src="/setting/js/analysisStore.js"></script>
+  <script>
+    // 表格最多顯示幾筆（完整資料仍在 AnalysisStore 裡）
+    const PREVIEW_ROWS = 200;
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function cellText(v) {
+      if (v == null) return '';
+      if (typeof v === 'object') return JSON.stringify(v);
+      return String(v);
+    }
+
+    function renderTable(rows) {
+      const cols = [];
+      rows.slice(0, PREVIEW_ROWS).forEach(r => {
+        Object.keys(r).forEach(k => {
+          if (k !== '__v' && !cols.includes(k)) cols.push(k);
+        });
+      });
+      const head = '<tr>' + cols.map(c => `<th>${esc(c)}</th>`).join('') + '</tr>';
+      const body = rows.slice(0, PREVIEW_ROWS).map(r =>
+        '<tr>' + cols.map(c => {
+          const t = cellText(r[c]);
+          return `<td title="${esc(t)}">${esc(t)}</td>`;
+        }).join('') + '</tr>'
+      ).join('');
+      return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
+    }
+
+    function render(meta, data) {
+      const total = meta.collections.reduce((s, c) => s + c.count, 0);
+      const statusEl = document.getElementById('status');
+      statusEl.classList.remove('error');
+      statusEl.textContent = `受試者編號：${meta.subjectId}　·　共 ${total} 筆　·　抓取時間 ${new Date(meta.fetchedAt).toLocaleString()}`;
+
+      let lastOrigin = null;
+      document.getElementById('collections').innerHTML = meta.collections.map(c => {
+        // 依資料來源分組（VRCLASS / 網頁），來源換了就插一個小標題
+        const heading = c.origin !== lastOrigin
+          ? `<h3 class="origin-title">${esc(c.origin === 'VRCLASS' ? 'VRCLASS（Unity 上傳）' : '網頁（Web server 產生）')}</h3>`
+          : '';
+        lastOrigin = c.origin;
+        const rows = data[c.key] || [];
+        const empty = c.count === 0;
+        const notes = [];
+        if (c.truncated) notes.push(`資料共 ${c.count} 筆，只抓了前 ${rows.length} 筆`);
+        if (rows.length > PREVIEW_ROWS) notes.push(`下表只顯示前 ${PREVIEW_ROWS} 筆`);
+        if (!c.cached && !empty) notes.push('資料太大未暫存於瀏覽器，之後頁面會自動重新抓');
+        return heading + `
+          <details class="coll${empty ? ' empty' : ''}">
+            <summary>
+              <span>${esc(c.label)}<span class="coll-key">${esc(c.key)}</span></span>
+              <span class="coll-count">${c.count} 筆</span>
+            </summary>
+            ${empty ? '' : `
+              ${notes.length ? `<div class="coll-note">${esc(notes.join('；'))}</div>` : ''}
+              <div class="coll-body">${renderTable(rows)}</div>`}
+          </details>`;
+      }).join('');
+
+      // 沒資料的不給展開
+      document.querySelectorAll('.coll.empty > summary').forEach(s => {
+        s.addEventListener('click', e => e.preventDefault());
+      });
+      document.getElementById('btn-next').disabled = total === 0;
+    }
+
+    async function fetchAndRender() {
+      const subjectId = AnalysisStore.getSubjectId();
+      const statusEl = document.getElementById('status');
+      document.getElementById('btn-next').disabled = true;
+      statusEl.textContent = `正在抓取受試者 ${subjectId} 的資料…`;
+      try {
+        const { meta, data } = await AnalysisStore.load(subjectId);
+        render(meta, data);
+      } catch (e) {
+        statusEl.classList.add('error');
+        statusEl.textContent = '抓取資料失敗：' + e.message;
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      if (!AnalysisStore.getSubjectId()) {
+        window.location.replace('/analysis');
+        return;
+      }
+      document.getElementById('btn-back').addEventListener('click', () => {
+        window.location.href = '/analysis';
+      });
+      document.getElementById('btn-reload').addEventListener('click', fetchAndRender);
+      document.getElementById('btn-next').addEventListener('click', () => {
+        window.location.href = '/analysis/microphone';
+      });
+
+      // 這頁是「抓資料」那一步，每次進來都向伺服器重抓並覆蓋暫存；
+      // 不沿用舊暫存，否則後端改了 collection 清單或資料有更新時，畫面還會是舊的
+      await fetchAndRender();
+    });
+  </script>
+</body>
+</html>

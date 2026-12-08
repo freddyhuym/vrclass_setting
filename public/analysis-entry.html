@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>分析流程 - 受試者編號</title>
+  <link rel="stylesheet" href="/setting/styles.css">
+  <style>
+    .exp-container {
+      width: 1110px;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 2.25rem 1.25rem 3rem;
+    }
+    .exp-card {
+      background: #ffffff;
+      border-radius: 3px;
+      border: 1px solid #d7dfdc;
+      padding: 1.75rem;
+      min-height: 200px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+      text-align: center;
+    }
+    .entry-title {
+      margin: 0 0 1.25rem;
+      font-size: 1.8rem;
+      color: #1f2937;
+    }
+    .entry-field {
+      margin-top: 0.5rem;
+    }
+    .entry-input {
+      width: 100%;
+      max-width: 520px;
+      height: 40px;
+      border: 1px solid #cfd4da;
+      border-radius: 4px;
+      padding: 8px 10px;
+      font-size: 1rem;
+    }
+    .exp-nav-main {
+      margin-top: 1rem;
+      text-align: center;
+    }
+    .primary-next-btn {
+      border-radius: 4px;
+      min-width: 120px;
+      border: 1px solid #7fbf9b;
+      background: #bfead0;
+      color: #13452b;
+      padding: 0.55rem 1.1rem;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .primary-next-btn[disabled] {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div class="exp-container">
+    <div class="exp-card">
+      <h1 class="entry-title">請輸入受試者編號</h1>
+      <div class="entry-field">
+        <input id="subject-id" class="entry-input" type="text" placeholder="例如：A001" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="exp-nav-main">
+      <button type="button" id="btn-next" class="primary-next-btn" disabled>下一步</button>
+    </div>
+  </div>
+
+  <script>
+    // 分析流程用獨立的 sessionStorage key，不影響實驗流程的 experimentSubjectId / VR UID
+    document.addEventListener('DOMContentLoaded', () => {
+      const input = document.getElementById('subject-id');
+      const btn = document.getElementById('btn-next');
+
+      input.addEventListener('input', () => {
+        btn.disabled = !input.value.trim();
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !btn.disabled) btn.click();
+      });
+
+      btn.addEventListener('click', () => {
+        const subjectId = input.value.trim();
+        if (!subjectId) return;
+        sessionStorage.setItem('analysisSubjectId', subjectId);
+        window.location.href = '/analysis/data';
+      });
+    });
+  </script>
+</body>
+</html>
