@@ -189,9 +189,14 @@ router.get('/review-timeline/:uid', async (req, res, next) => {
     if (!uid) {
       return res.status(400).json({ success: false, message: '缺少 uid' });
     }
-    const rows = await EventLookingData.find({ uid })
-      .sort({ mission_time_sec: 1 })
-      .lean();
+    // 一場正式關卡這個 uid 會有兩萬多筆視線資料，整批丟給 MongoDB 排序會超過它 32MB 的
+    // 記憶體排序上限而整支 API 失敗（時間軸變空白）。這裡只撈有 judge 標籤的那幾十筆、
+    // 只拿需要的兩個欄位，排序改在 Node 這邊做。
+    const rows = (
+      await EventLookingData.find({ uid, judge: { $nin: [null, ''] } })
+        .select('judge mission_time_sec')
+        .lean()
+    ).sort((a, b) => (Number(a.mission_time_sec) || 0) - (Number(b.mission_time_sec) || 0));
     const labels = rows
       .filter((r) => r.judge && String(r.judge).trim())
       .map((r) => ({
